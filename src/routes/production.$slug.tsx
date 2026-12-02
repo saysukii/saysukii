@@ -15,7 +15,12 @@ import { StudioSessionContext, type StudioSession } from "@/lib/studio-session";
 // else waits for sign-in, and only an admin or a member assigned to it ever sees more.
 export const Route = createFileRoute("/production/$slug")({
   // "?view=team" shows an admin the page the way the team sees it
-  validateSearch: z.object({ view: z.enum(["team"]).optional(), as: z.string().optional() }),
+  // "?share=1" opens the share dialog, from the nudge to share changes
+  validateSearch: z.object({
+    view: z.enum(["team"]).optional(),
+    as: z.string().optional(),
+    share: z.enum(["1"]).optional(),
+  }),
   loader: async ({ params }) => {
     const { title } = await getProductionTitle({ data: { slug: params.slug } }).catch(() => ({
       title: null,

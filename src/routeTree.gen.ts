@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SlugRouteImport } from './routes/$slug'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AddToCalendarRouteImport } from './routes/add-to-calendar'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BookRouteImport } from './routes/book'
 import { Route as BookingStudiesRouteImport } from './routes/booking-studies'
@@ -21,6 +22,7 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PayMockRouteImport } from './routes/pay-mock'
 import { Route as PayStudiesRouteImport } from './routes/pay-studies'
 import { Route as ScheduleRouteImport } from './routes/schedule'
+import { Route as ScheduleStudiesRouteImport } from './routes/schedule-studies'
 import { Route as SummaryStudiesRouteImport } from './routes/summary-studies'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
@@ -46,6 +48,7 @@ import { Route as AuthenticatedDirectoriesVendorsRouteImport } from './routes/_a
 import { Route as AuthenticatedDirectoriesVenuesRouteImport } from './routes/_authenticated/directories.venues'
 import { Route as AuthenticatedPipelineIndexRouteImport } from './routes/_authenticated/pipeline.index'
 import { Route as AuthenticatedPipelineIdRouteImport } from './routes/_authenticated/pipeline.$id'
+import { Route as ApiCalendarShiftsRouteImport } from './routes/api/calendar/shifts'
 import { Route as ApiCronBalanceRemindersRouteImport } from './routes/api/cron/balance-reminders'
 import { Route as ApiCronGmailInboundRouteImport } from './routes/api/cron/gmail-inbound'
 import { Route as ApiCronGmailRouteRouteImport } from './routes/api/cron/gmail-route'
@@ -75,6 +78,11 @@ const SlugRoute = SlugRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AddToCalendarRoute = AddToCalendarRouteImport.update({
+  id: '/add-to-calendar',
+  path: '/add-to-calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -120,6 +128,11 @@ const PayStudiesRoute = PayStudiesRouteImport.update({
 const ScheduleRoute = ScheduleRouteImport.update({
   id: '/schedule',
   path: '/schedule',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScheduleStudiesRoute = ScheduleStudiesRouteImport.update({
+  id: '/schedule-studies',
+  path: '/schedule-studies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SummaryStudiesRoute = SummaryStudiesRouteImport.update({
@@ -253,6 +266,11 @@ const AuthenticatedPipelineIdRoute = AuthenticatedPipelineIdRouteImport.update({
   path: '/pipeline/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiCalendarShiftsRoute = ApiCalendarShiftsRouteImport.update({
+  id: '/api/calendar/shifts',
+  path: '/api/calendar/shifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronBalanceRemindersRoute = ApiCronBalanceRemindersRouteImport.update({
   id: '/api/cron/balance-reminders',
   path: '/api/cron/balance-reminders',
@@ -345,6 +363,7 @@ const ApiIntegrationsSquareCallbackRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
+  '/add-to-calendar': typeof AddToCalendarRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/booking-studies': typeof BookingStudiesRoute
@@ -354,6 +373,7 @@ export interface FileRoutesByFullPath {
   '/pay-mock': typeof PayMockRoute
   '/pay-studies': typeof PayStudiesRoute
   '/schedule': typeof ScheduleRoute
+  '/schedule-studies': typeof ScheduleStudiesRoute
   '/summary-studies': typeof SummaryStudiesRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -378,6 +398,7 @@ export interface FileRoutesByFullPath {
   '/directories/vendors': typeof AuthenticatedDirectoriesVendorsRouteWithChildren
   '/directories/venues': typeof AuthenticatedDirectoriesVenuesRouteWithChildren
   '/pipeline/$id': typeof AuthenticatedPipelineIdRoute
+  '/api/calendar/shifts': typeof ApiCalendarShiftsRoute
   '/api/cron/balance-reminders': typeof ApiCronBalanceRemindersRoute
   '/api/cron/gmail-inbound': typeof ApiCronGmailInboundRoute
   '/api/cron/gmail-route': typeof ApiCronGmailRouteRoute
@@ -399,6 +420,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$slug': typeof SlugRoute
+  '/add-to-calendar': typeof AddToCalendarRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/booking-studies': typeof BookingStudiesRoute
@@ -407,6 +429,7 @@ export interface FileRoutesByTo {
   '/pay-mock': typeof PayMockRoute
   '/pay-studies': typeof PayStudiesRoute
   '/schedule': typeof ScheduleRoute
+  '/schedule-studies': typeof ScheduleStudiesRoute
   '/summary-studies': typeof SummaryStudiesRoute
   '/calendar': typeof AuthenticatedCalendarRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -429,6 +452,7 @@ export interface FileRoutesByTo {
   '/directories/clients': typeof AuthenticatedDirectoriesClientsRoute
   '/directories/team': typeof AuthenticatedDirectoriesTeamRoute
   '/pipeline/$id': typeof AuthenticatedPipelineIdRoute
+  '/api/calendar/shifts': typeof ApiCalendarShiftsRoute
   '/api/cron/balance-reminders': typeof ApiCronBalanceRemindersRoute
   '/api/cron/gmail-inbound': typeof ApiCronGmailInboundRoute
   '/api/cron/gmail-route': typeof ApiCronGmailRouteRoute
@@ -452,6 +476,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/$slug': typeof SlugRoute
+  '/add-to-calendar': typeof AddToCalendarRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
   '/booking-studies': typeof BookingStudiesRoute
@@ -461,6 +486,7 @@ export interface FileRoutesById {
   '/pay-mock': typeof PayMockRoute
   '/pay-studies': typeof PayStudiesRoute
   '/schedule': typeof ScheduleRoute
+  '/schedule-studies': typeof ScheduleStudiesRoute
   '/summary-studies': typeof SummaryStudiesRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
@@ -485,6 +511,7 @@ export interface FileRoutesById {
   '/_authenticated/directories/vendors': typeof AuthenticatedDirectoriesVendorsRouteWithChildren
   '/_authenticated/directories/venues': typeof AuthenticatedDirectoriesVenuesRouteWithChildren
   '/_authenticated/pipeline/$id': typeof AuthenticatedPipelineIdRoute
+  '/api/calendar/shifts': typeof ApiCalendarShiftsRoute
   '/api/cron/balance-reminders': typeof ApiCronBalanceRemindersRoute
   '/api/cron/gmail-inbound': typeof ApiCronGmailInboundRoute
   '/api/cron/gmail-route': typeof ApiCronGmailRouteRoute
@@ -508,6 +535,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$slug'
+    | '/add-to-calendar'
     | '/auth'
     | '/book'
     | '/booking-studies'
@@ -517,6 +545,7 @@ export interface FileRouteTypes {
     | '/pay-mock'
     | '/pay-studies'
     | '/schedule'
+    | '/schedule-studies'
     | '/summary-studies'
     | '/calendar'
     | '/dashboard'
@@ -541,6 +570,7 @@ export interface FileRouteTypes {
     | '/directories/vendors'
     | '/directories/venues'
     | '/pipeline/$id'
+    | '/api/calendar/shifts'
     | '/api/cron/balance-reminders'
     | '/api/cron/gmail-inbound'
     | '/api/cron/gmail-route'
@@ -562,6 +592,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$slug'
+    | '/add-to-calendar'
     | '/auth'
     | '/book'
     | '/booking-studies'
@@ -570,6 +601,7 @@ export interface FileRouteTypes {
     | '/pay-mock'
     | '/pay-studies'
     | '/schedule'
+    | '/schedule-studies'
     | '/summary-studies'
     | '/calendar'
     | '/dashboard'
@@ -592,6 +624,7 @@ export interface FileRouteTypes {
     | '/directories/clients'
     | '/directories/team'
     | '/pipeline/$id'
+    | '/api/calendar/shifts'
     | '/api/cron/balance-reminders'
     | '/api/cron/gmail-inbound'
     | '/api/cron/gmail-route'
@@ -614,6 +647,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/$slug'
+    | '/add-to-calendar'
     | '/auth'
     | '/book'
     | '/booking-studies'
@@ -623,6 +657,7 @@ export interface FileRouteTypes {
     | '/pay-mock'
     | '/pay-studies'
     | '/schedule'
+    | '/schedule-studies'
     | '/summary-studies'
     | '/_authenticated/calendar'
     | '/_authenticated/dashboard'
@@ -647,6 +682,7 @@ export interface FileRouteTypes {
     | '/_authenticated/directories/vendors'
     | '/_authenticated/directories/venues'
     | '/_authenticated/pipeline/$id'
+    | '/api/calendar/shifts'
     | '/api/cron/balance-reminders'
     | '/api/cron/gmail-inbound'
     | '/api/cron/gmail-route'
@@ -670,6 +706,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   SlugRoute: typeof SlugRoute
+  AddToCalendarRoute: typeof AddToCalendarRoute
   AuthRoute: typeof AuthRoute
   BookRoute: typeof BookRoute
   BookingStudiesRoute: typeof BookingStudiesRoute
@@ -679,6 +716,7 @@ export interface RootRouteChildren {
   PayMockRoute: typeof PayMockRoute
   PayStudiesRoute: typeof PayStudiesRoute
   ScheduleRoute: typeof ScheduleRoute
+  ScheduleStudiesRoute: typeof ScheduleStudiesRoute
   SummaryStudiesRoute: typeof SummaryStudiesRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   DevFileKindRoute: typeof DevFileKindRoute
@@ -687,6 +725,7 @@ export interface RootRouteChildren {
   LetterIdRoute: typeof LetterIdRoute
   ProductionSlugRoute: typeof ProductionSlugRoute
   ProposalTokenRoute: typeof ProposalTokenRoute
+  ApiCalendarShiftsRoute: typeof ApiCalendarShiftsRoute
   ApiCronBalanceRemindersRoute: typeof ApiCronBalanceRemindersRoute
   ApiCronGmailInboundRoute: typeof ApiCronGmailInboundRoute
   ApiCronGmailRouteRoute: typeof ApiCronGmailRouteRoute
@@ -722,6 +761,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/add-to-calendar': {
+      id: '/add-to-calendar'
+      path: '/add-to-calendar'
+      fullPath: '/add-to-calendar'
+      preLoaderRoute: typeof AddToCalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -785,6 +831,13 @@ declare module '@tanstack/react-router' {
       path: '/schedule'
       fullPath: '/schedule'
       preLoaderRoute: typeof ScheduleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedule-studies': {
+      id: '/schedule-studies'
+      path: '/schedule-studies'
+      fullPath: '/schedule-studies'
+      preLoaderRoute: typeof ScheduleStudiesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/summary-studies': {
@@ -961,6 +1014,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/pipeline/$id'
       preLoaderRoute: typeof AuthenticatedPipelineIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/calendar/shifts': {
+      id: '/api/calendar/shifts'
+      path: '/api/calendar/shifts'
+      fullPath: '/api/calendar/shifts'
+      preLoaderRoute: typeof ApiCalendarShiftsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/cron/balance-reminders': {
       id: '/api/cron/balance-reminders'
@@ -1171,6 +1231,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   SlugRoute: SlugRoute,
+  AddToCalendarRoute: AddToCalendarRoute,
   AuthRoute: AuthRoute,
   BookRoute: BookRoute,
   BookingStudiesRoute: BookingStudiesRoute,
@@ -1180,6 +1241,7 @@ const rootRouteChildren: RootRouteChildren = {
   PayMockRoute: PayMockRoute,
   PayStudiesRoute: PayStudiesRoute,
   ScheduleRoute: ScheduleRoute,
+  ScheduleStudiesRoute: ScheduleStudiesRoute,
   SummaryStudiesRoute: SummaryStudiesRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   DevFileKindRoute: DevFileKindRoute,
@@ -1188,6 +1250,7 @@ const rootRouteChildren: RootRouteChildren = {
   LetterIdRoute: LetterIdRoute,
   ProductionSlugRoute: ProductionSlugRoute,
   ProposalTokenRoute: ProposalTokenRoute,
+  ApiCalendarShiftsRoute: ApiCalendarShiftsRoute,
   ApiCronBalanceRemindersRoute: ApiCronBalanceRemindersRoute,
   ApiCronGmailInboundRoute: ApiCronGmailInboundRoute,
   ApiCronGmailRouteRoute: ApiCronGmailRouteRoute,

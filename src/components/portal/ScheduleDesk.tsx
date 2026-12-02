@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CalendarHours } from "@/components/portal/CalendarHours";
@@ -35,11 +35,14 @@ export function ScheduleDesk({
   briefs,
   pending,
   granolaConnected,
+  tabs,
 }: {
   bookings: StudioBooking[];
   briefs: MeetingBrief[];
   pending: boolean;
   granolaConnected: boolean | null;
+  /** appointments and productions, when the viewer has both */
+  tabs?: ReactNode;
 }) {
   const todayKey = studioDay(new Date().toISOString());
   const [cursor, setCursor] = useState(() => new Date());
@@ -138,6 +141,7 @@ export function ScheduleDesk({
       </header>
 
       <div className="studio-book-body studio-schedule-scroll">
+        {tabs}
         {pending ? <p className="studio-empty">gathering…</p> : null}
         <div className="studio-schedule">
           <section className="studio-agenda" aria-label="month">

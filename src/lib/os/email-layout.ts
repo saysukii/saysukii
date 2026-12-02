@@ -11,6 +11,8 @@ export type SaySukiiEmail = {
   headline: string;
   body: string;
   facts?: EmailFact[];
+  /** a quiet pink link just under the facts, like "add these to your calendar" */
+  factsLink?: { label: string; url: string };
   /** every button is hot pink */
   button?: { label: string; url: string };
   /** the kind of work, shown as a small label in its own pink */
@@ -62,8 +64,11 @@ export function emailOrigin() {
 export function renderSaySukiiEmail(input: SaySukiiEmail) {
   const origin = (input.origin ?? EMAIL_ASSET_ORIGIN).replace(/\/$/, "");
   const facts = (input.facts ?? []).filter((fact) => fact.value.trim());
+  const factsLink = input.factsLink
+    ? `<tr><td align="center" style="padding:0 0 28px;"><a href="${escapeEmail(input.factsLink.url)}" target="_blank" style="font-size:13px;color:#FF4D94;text-decoration:underline;text-underline-offset:3px;">${escapeEmail(input.factsLink.label)}</a></td></tr>`
+    : "";
   const detail = facts.length
-    ? `<tr><td style="padding-bottom:28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background-color:#FFF8F9;border-radius:12px;padding:18px 20px;">${factsTable(facts)}</td></tr></table></td></tr>`
+    ? `<tr><td style="padding-bottom:${factsLink ? "12px" : "28px"};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background-color:#FFF8F9;border-radius:12px;padding:18px 20px;">${factsTable(facts)}</td></tr></table></td></tr>${factsLink}`
     : "";
   const button = input.button
     ? `<tr><td align="center" style="padding-bottom:20px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background-color:#FF4D94;border-radius:8px;"><a href="${escapeEmail(input.button.url)}" target="_blank" style="display:inline-block;padding:14px 32px;font-size:14px;font-weight:600;color:#FFF8F9;text-decoration:none;border-radius:8px;">${escapeEmail(input.button.label)}</a></td></tr></table></td></tr>`

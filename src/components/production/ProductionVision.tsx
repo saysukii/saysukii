@@ -1,8 +1,10 @@
 import { Check, ImagePlus, Palette, X } from "lucide-react";
 import { useState } from "react";
 
+import { ImageViewer } from "@/components/production/ImageViewer";
 import { ProdSection, type BoardMode } from "@/components/production/parts";
 import { useChange } from "@/components/production/use-change";
+import { useSteadyLink } from "@/components/production/use-steady-link";
 import { VisionPages } from "@/components/production/VisionPages";
 import { ConfirmRemove } from "@/components/studio/ConfirmRemove";
 import type { ProductionView } from "@/lib/os/production";
@@ -34,6 +36,10 @@ export function ProductionVision({
   const [chosen, setChosen] = useState<number[]>(view.production.vision_pages);
   const proposal = view.proposals.find((item) => item.id === proposalId) ?? view.proposals[0];
   const images = view.files.filter((file) => file.kind === "vision");
+  // the same pages and images stay drawn when the production is fetched again after a change
+  const visionSrc = useSteadyLink(view.visionUrl);
+  // the image opened whole, by its place in the grid
+  const [viewing, setViewing] = useState<number | null>(null);
   // the vision's own pdf holds only the chosen pages; the preview shows them from the proposal
   const shownPages = api.preview ? view.production.vision_pages : undefined;
 
@@ -153,8 +159,8 @@ export function ProductionVision({
         </div>
       ) : null}
 
-      {view.visionUrl ? (
-        <VisionPages src={view.visionUrl} pages={shownPages} carousel />
+      {visionSrc ? (
+        <VisionPages src={visionSrc} pages={shownPages} carousel />
       ) : studio && !picking ? (
         <p className="studio-prod-muted">
           {view.proposals.length
@@ -165,9 +171,19 @@ export function ProductionVision({
 
       {images.length ? (
         <div className="studio-prod-images">
-          {images.map((image) => (
+          {images.map((image, index) => (
             <figure key={image.id}>
-              {image.href ? <img src={image.href} alt={image.name} loading="lazy" /> : null}
+              {image.href ? (
+                // a click opens the whole image
+                <button
+                  type="button"
+                  className="studio-prod-image-open"
+                  aria-label={`open ${image.name}`}
+                  onClick={() => setViewing(index)}
+                >
+                  <SteadyImage href={image.href} name={image.name} />
+                </button>
+              ) : null}
               {studio ? (
                 <ConfirmRemove
                   question="remove this image?"
@@ -189,6 +205,13 @@ export function ProductionVision({
         </div>
       ) : null}
 
+      <ImageViewer
+        images={images}
+        at={viewing}
+        onAt={setViewing}
+        onClose={() => setViewing(null)}
+      />
+
       {studio ? (
         <label className="studio-ghost studio-prod-add-images">
           <ImagePlus aria-hidden="true" strokeWidth={1.5} />
@@ -207,4 +230,10 @@ export function ProductionVision({
       ) : null}
     </ProdSection>
   );
+}
+
+/** an image in the grid, kept on the link it already loaded while it's the same file */
+function SteadyImage({ href, name }: { href: string; name: string }) {
+  const steady = useSteadyLink(href);
+  return <img src={steady ?? href} alt={name} loading="lazy" />;
 }

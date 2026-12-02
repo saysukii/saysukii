@@ -29,3 +29,20 @@ export function appFileLink(signed: string | null | undefined) {
   const match = /\/storage\/v1\/object\/sign\/(.+)$/.exec(signed);
   return match ? `/file/${match[1]}` : signed;
 }
+
+/**
+ * Which file link to draw with after a production is fetched again: the one already in hand while
+ * it's the same file and still fresh, so nothing reloads; a new one for a different file, or once the
+ * old link is close to running out.
+ */
+export function steadyLink(
+  kept: { href: string | null; at: number },
+  href: string | null,
+  now = Date.now(),
+) {
+  if (href === kept.href) return kept;
+  const path = (link: string | null) => (link ? link.split("?")[0] : null);
+  const sameFile = Boolean(href) && path(href) === path(kept.href);
+  if (sameFile && !fileLinkOld(kept.at, now)) return kept;
+  return { href, at: now };
+}

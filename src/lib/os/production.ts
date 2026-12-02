@@ -8,7 +8,9 @@ import type {
   ProductionShiftRow,
   ProductionStatus,
   ProductionStemRow,
+  ProductionDetails,
   ProductionTaskRow,
+  SentShift,
 } from "@/integrations/supabase/types";
 import { STUDIO_ZONE } from "@/lib/studio-bookings";
 
@@ -486,6 +488,10 @@ export type ProductionView = {
   unshared: string[];
   /** admins: who has been sent this production before */
   told: string[];
+  /** admins: the event's details changed since it was last shared, so the crew has news */
+  detailsChanged: boolean;
+  /** admins: who was taken off after being told, and hears on the next share */
+  departures: string[];
   /** whether the viewer handles pay: rates, pay, and the hours for payroll */
   canPay: boolean;
   /** the vision's own pdf, holding only the chosen proposal pages */
@@ -835,4 +841,244 @@ export function hoursCsv(projectName: string, summary: ReturnType<typeof hoursSu
     });
   }
   return rows.map((row) => row.map(cell).join(",")).join("\n");
+}
+
+/** a shift on the studio's one schedule, across every production */
+export type StudioShift = {
+  id: string;
+  inquiry_id: string;
+  profile_id: string;
+  day: string;
+  starts: string;
+  ends: string;
+  role: string;
+  location: string;
+};
+
+/** a production as the studio's schedule draws it: its name, where, and its production days */
+export type StudioScheduleProduction = {
+  inquiry_id: string;
+  project_name: string;
+  path: string;
+  status: ProductionStatus;
+  venue: string;
+  has_team: boolean;
+  days: Array<{ day: string; hours: string }>;
+};
+
+/** every production still running, everyone's shifts on them, and who can be put on */
+export type StudioSchedule = {
+  productions: StudioScheduleProduction[];
+  shifts: StudioShift[];
+  people: Array<{ id: string; name: string; active: boolean }>;
+};
+
+/** a shift as minutes on one running clock, so one that runs past midnight meets the next day */
+function shiftRange(shift: { day: string; starts: string; ends: string }) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(shift.day);
+  const read = (clock: string) => {
+    const match = /^(\d{1,2}):(\d{2})/.exec(clock);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  };
+  const from = read(shift.starts);
+  const to = read(shift.ends);
+  if (!date || from === null || to === null) return null;
+  const base = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])) / 60_000;
+  return [base + from, base + (to > from ? to : to + 24 * 60)] as const;
+}
+
+/** how many minutes two shifts run at the same time, wherever they are; none when they don't meet */
+export function overlapMinutes(
+  a: { day: string; starts: string; ends: string },
+  b: { day: string; starts: string; ends: string },
+) {
+  const one = shiftRange(a);
+  const two = shiftRange(b);
+  if (!one || !two) return 0;
+  return Math.max(0, Math.min(one[1], two[1]) - Math.max(one[0], two[0]));
+}
+
+/** whether two shifts run over each other, wherever they are */
+export function shiftsCollide(
+  a: { day: string; starts: string; ends: string },
+  b: { day: string; starts: string; ends: string },
+) {
+  const one = shiftRange(a);
+  const two = shiftRange(b);
+  if (!one || !two) return false;
+  return one[0] < two[1] && two[0] < one[1];
+}
+
+/** the shifts someone already has that this one would run over, itself left out */
+export function shiftClashes<
+  T extends { id?: string; profile_id: string; day: string; starts: string; ends: string },
+>(
+  shift: { id?: string; profile_id: string; day: string; starts: string; ends: string },
+  others: T[],
+) {
+  return others.filter(
+    (other) =>
+      other.profile_id === shift.profile_id &&
+      (!shift.id || other.id !== shift.id) &&
+      shiftsCollide(shift, other),
+  );
+}
+
+/** every shift on the schedule that runs over another of the same person's */
+export function clashingShiftIds(
+  shifts: Array<{ id: string; profile_id: string; day: string; starts: string; ends: string }>,
+) {
+  const ids = new Set<string>();
+  const byPerson = new Map<string, typeof shifts>();
+  for (const shift of shifts) {
+    byPerson.set(shift.profile_id, [...(byPerson.get(shift.profile_id) ?? []), shift]);
+  }
+  for (const list of byPerson.values()) {
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (shiftsCollide(list[i]!, list[j]!)) {
+          ids.add(list[i]!.id);
+          ids.add(list[j]!.id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+/** "Lumen Studio: Live + Labs" as "Lumen Studio", short enough for a square on the week */
+export function shortProjectName(name: string) {
+  const head = name.split(/[:|–—]/)[0]!.trim() || name.trim();
+  if (head.length <= 22) return head;
+  // cut on a word, so it reads "Harbor House Winter…" rather than mid-word
+  const cut = head.slice(0, 21);
+  const stop = cut.lastIndexOf(" ");
+  return `${(stop > 8 ? cut.slice(0, stop) : cut).trim()}…`;
+}
+
+/** one line of someone's schedule as it changed since they were last sent it */
+export type ScheduleChange =
+  | { kind: "same"; now: SentShift }
+  | { kind: "new"; now: SentShift }
+  /** "was" is what they were sent; it's missing only when nothing was kept from before */
+  | { kind: "changed"; now: SentShift; was?: SentShift }
+  | { kind: "removed"; was: SentShift };
+
+/** a shift as it's kept for the next comparison */
+export function sentShift(shift: SentShift): SentShift {
+  return {
+    id: shift.id,
+    day: shift.day,
+    starts: shift.starts,
+    ends: shift.ends,
+    location: shift.location,
+  };
+}
+
+/**
+ * What changed in someone's schedule since they were last sent it: each shift now, marked new,
+ * changed (with what it was), or the same, and each shift they were sent that's gone, in date order.
+ */
+export function scheduleChanges(sent: SentShift[], current: SentShift[]): ScheduleChange[] {
+  const before = new Map(sent.map((shift) => [shift.id, shift]));
+  const same = (a: SentShift, b: SentShift) =>
+    a.day === b.day &&
+    a.starts === b.starts &&
+    a.ends === b.ends &&
+    a.location.trim() === b.location.trim();
+  const changes: ScheduleChange[] = current.map((shift) => {
+    const was = before.get(shift.id);
+    if (!was) return { kind: "new", now: sentShift(shift) };
+    return same(was, shift)
+      ? { kind: "same", now: sentShift(shift) }
+      : { kind: "changed", now: sentShift(shift), was };
+  });
+  const still = new Set(current.map((shift) => shift.id));
+  for (const shift of sent) {
+    if (!still.has(shift.id)) changes.push({ kind: "removed", was: shift });
+  }
+  const when = (change: ScheduleChange) => {
+    const shift = change.kind === "removed" ? change.was : change.now;
+    return `${shift.day}${shift.starts}`;
+  };
+  return changes.sort((a, b) => when(a).localeCompare(when(b)));
+}
+
+/** how long before a shift its reminder goes out */
+export const REMINDER_HOURS = 24;
+
+/** a shift's start, as an instant, in the studio's time */
+export function shiftStartsAt(shift: { day: string; starts: string }) {
+  const [h = "0", m = "0"] = shift.starts.split(":");
+  return studioInstant(shift.day, Number(h) * 60 + Number(m));
+}
+
+/**
+ * Whether a shift's reminder is due: from 24 hours before it starts until it does. The key names
+ * the shift as it is, so the reminder goes once, and again only if the shift moves.
+ */
+export function shiftReminderDue(shift: { day: string; starts: string }, now = Date.now()) {
+  const startsAt = shiftStartsAt(shift);
+  if (!startsAt) return null;
+  const start = Date.parse(startsAt);
+  if (now < start - REMINDER_HOURS * 3_600_000 || now >= start) return null;
+  return { key: `${shift.day} ${shift.starts}` };
+}
+
+/**
+ * What the crew should hear changed about the event itself since it was last shared: the venue,
+ * the studio's address, the dress code, and each production day added, moved, or taken off. Only
+ * what changed, as lines for an email.
+ */
+export function detailChanges(sent: ProductionDetails, now: ProductionDetails) {
+  const lines: Array<{ label: string; value: string }> = [];
+  const clean = (value: string) => value.trim().replace(/\s+/g, " ");
+  if (
+    clean(sent.venue) !== clean(now.venue) ||
+    clean(sent.venueAddress) !== clean(now.venueAddress)
+  ) {
+    lines.push({
+      label: "venue",
+      value: [now.venue, now.venueAddress].filter((part) => part.trim()).join(" · ") || "to be set",
+    });
+  }
+  if (clean(sent.studioAddress) !== clean(now.studioAddress) && now.studioAddress.trim()) {
+    lines.push({ label: "studio", value: now.studioAddress.trim() });
+  }
+  if (clean(sent.dressCode) !== clean(now.dressCode) && now.dressCode.trim()) {
+    lines.push({ label: "dress code", value: dayLines(now.dressCode).join(" · ") });
+  }
+  const before = new Map(sent.days.map((row) => [row.day, row.hours]));
+  const after = new Map(now.days.map((row) => [row.day, row.hours]));
+  const days = [...new Set([...before.keys(), ...after.keys()])].sort();
+  for (const day of days) {
+    const was = before.get(day);
+    const is = after.get(day);
+    if (is === undefined) {
+      lines.push({ label: shortDayLabel(day), value: "no longer a production day" });
+    } else if (was === undefined || clean(was) !== clean(is)) {
+      lines.push({
+        label: shortDayLabel(day),
+        value: dayLines(is).join(", ") || "a production day",
+      });
+    }
+  }
+  return lines;
+}
+
+/**
+ * The street address for where a shift is: the studio's, the venue's, or nothing when it's
+ * somewhere written in by hand (the place itself is all there is).
+ */
+export function shiftAddress(
+  location: string,
+  where: { studioAddress?: string | null; venue?: string | null; venueAddress?: string | null },
+) {
+  const place = location.trim().toLowerCase();
+  if (place === "studio") return where.studioAddress?.trim() || null;
+  const venue = where.venue?.trim().toLowerCase();
+  if (place && (place === "venue" || (venue && place === venue))) {
+    return where.venueAddress?.trim() || null;
+  }
+  return null;
 }

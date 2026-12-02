@@ -1,10 +1,23 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Check, Mail, Plus, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { InquiryDatePicker, InquiryTimePicker } from "@/components/inquiry/InquiryDatePicker";
+import { AlsoOn } from "@/components/production/AlsoOn";
 import { ProdSection, type BoardProps } from "@/components/production/parts";
+import {
+  elsewhereShifts,
+  shortDate,
+  saveShiftDraft,
+  STUDIO_SCHEDULE_KEY,
+  tinySpan,
+  typedRate,
+  useStudioSchedule,
+  type ElsewhereShift,
+  type ShiftDraft,
+} from "@/components/production/studio-schedule";
 import { useChange } from "@/components/production/use-change";
 import {
   Dialog,
@@ -25,8 +38,10 @@ import {
   hoursDueAt,
   rateLabel,
   ratePay,
+  shiftClashes,
   shiftHours,
   shortDayLabel,
+  shortProjectName,
   taskWhen,
   type MemberRate,
   type RatePer,
@@ -35,58 +50,14 @@ import { cn } from "@/lib/utils";
 
 const ROLES = ["production", "production hands", "lead", "install", "breakdown", "driver"];
 
-type ShiftDraft = {
-  id?: string;
-  profile_id: string;
-  /** a new shift can go on several days at once, at the same hours; a saved one is on one day */
-  days: string[];
-  starts: string;
-  ends: string;
-  role: string;
-  location: string;
-  /** what they're paid on this production, as typed: dollars, by the hour or flat */
-  pay?: string;
-  per?: RatePer;
-};
-
 const PAY_CHOICES: Array<{ value: RatePer; label: string }> = [
   { value: "hour", label: "hourly" },
   { value: "production", label: "flat rate" },
 ];
 
-/** the rate as typed, or none when the amount is empty */
-function typedRate(pay: string | undefined, per: RatePer | undefined): MemberRate | null {
-  const dollars = Number(pay);
-  if (!pay?.trim() || !Number.isFinite(dollars)) return null;
-  return { cents: Math.round(dollars * 100), per: per ?? "hour" };
-}
-
 /** a rate, as the amount field shows it */
 function rateFields(rate: MemberRate | null | undefined) {
   return { pay: rate ? String(rate.cents / 100) : "", per: rate?.per ?? ("hour" as RatePer) };
-}
-
-/** whether two shifts on the same day run over each other; one ending before it starts runs past midnight */
-function shiftsOverlap(aStarts: string, aEnds: string, bStarts: string, bEnds: string) {
-  const minutes = (clock: string) => {
-    const [h = "0", m = "0"] = clock.split(":");
-    return Number(h) * 60 + Number(m);
-  };
-  const span = (starts: string, ends: string) => {
-    const from = minutes(starts);
-    const to = minutes(ends);
-    return [from, to > from ? to : to + 24 * 60] as const;
-  };
-  const [a1, a2] = span(aStarts, aEnds);
-  const [b1, b2] = span(bStarts, bEnds);
-  return a1 < b2 && b1 < a2;
-}
-
-/** "10a–6p", short enough for a roster square */
-function tinySpan(starts: string, ends: string) {
-  const tiny = (clock: string) =>
-    pickerTime(clock).replace(":00", "").replace(" am", "a").replace(" pm", "p");
-  return `${tiny(starts)}–${tiny(ends)}`;
 }
 
 /**
@@ -95,8 +66,18 @@ function tinySpan(starts: string, ends: string) {
  * team sees who's on each day beside the production dates, and their own shifts on their today.
  */
 export function ProductionSchedule({ view, api, onChanged }: Omit<BoardProps, "mode">) {
-  const change = useChange(onChanged);
+  const queryClient = useQueryClient();
+  const refreshStudio = () => queryClient.invalidateQueries({ queryKey: STUDIO_SCHEDULE_KEY });
+  const change = useChange(async () => {
+    await Promise.all([onChanged(), refreshStudio()]);
+  });
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
+  // the studio's other productions, so a person booked somewhere else at the same time shows
+  const studio = useStudioSchedule(api);
+  const elsewhere = useMemo(
+    () => elsewhereShifts(studio.data, view.production.inquiry_id),
+    [studio.data, view.production.inquiry_id],
+  );
   // the names stay pinned as the days swipe under them; their column only fills in while it does
   const [scrolled, setScrolled] = useState(false);
   const names = new Map(view.people.map((person) => [person.id, person.name]));
@@ -182,6 +163,10 @@ export function ProductionSchedule({ view, api, onChanged }: Omit<BoardProps, "m
                 : ""}
             </span>
           ) : null}
+          {/* every production at once, to see who's where */}
+          <Link to="/calendar" search={{ view: "productions" }} className="studio-prod-all">
+            studio schedule
+          </Link>
           <button type="button" className="studio-today-go is-pearl" onClick={() => add()}>
             <Plus aria-hidden="true" strokeWidth={1.5} />
             add shift
@@ -224,30 +209,46 @@ export function ProductionSchedule({ view, api, onChanged }: Omit<BoardProps, "m
                   </th>
                   {days.map((day) => {
                     const theirs = row.shifts.filter((shift) => shift.day === day);
+                    // where else they are that day, on the studio's other productions
+                    const away = elsewhere.filter(
+                      (shift) => shift.profile_id === row.profile_id && shift.day === day,
+                    );
                     return (
                       <td key={day}>
-                        {theirs.map((shift) => (
-                          <button
-                            key={shift.id ?? `${shift.day}${shift.starts}`}
-                            type="button"
-                            className="studio-roster-shift"
-                            title={[shift.role, shift.location].filter(Boolean).join(" · ")}
-                            onClick={() => (shift.id ? edit(shift.id) : undefined)}
-                          >
-                            <b>{tinySpan(shift.starts, shift.ends)}</b>
-                            <small>{hoursLabel(shift.hours)}</small>
-                          </button>
-                        ))}
-                        {theirs.length ? null : (
-                          <button
-                            type="button"
-                            className="studio-roster-empty"
-                            aria-label={`add a shift for ${firstName(row.name)} on ${productionDayLabel(day)}`}
-                            onClick={() => add({ profile_id: row.profile_id, days: [day] })}
-                          >
-                            <Plus aria-hidden="true" strokeWidth={1.5} />
-                          </button>
-                        )}
+                        <div className="studio-roster-cell">
+                          {theirs.map((shift) => (
+                            <button
+                              key={shift.id ?? `${shift.day}${shift.starts}`}
+                              type="button"
+                              className="studio-roster-shift"
+                              title={[shift.role, shift.location].filter(Boolean).join(" · ")}
+                              onClick={() => (shift.id ? edit(shift.id) : undefined)}
+                            >
+                              <b>{tinySpan(shift.starts, shift.ends)}</b>
+                              <small>{hoursLabel(shift.hours)}</small>
+                            </button>
+                          ))}
+                          {theirs.length ? null : (
+                            <button
+                              type="button"
+                              className="studio-roster-empty"
+                              aria-label={`add a shift for ${firstName(row.name)} on ${productionDayLabel(day)}`}
+                              onClick={() => add({ profile_id: row.profile_id, days: [day] })}
+                            >
+                              <Plus aria-hidden="true" strokeWidth={1.5} />
+                            </button>
+                          )}
+                          {/* a quiet mark for their other events that day, said on hover or tap */}
+                          <AlsoOn
+                            who={firstName(row.name).toLowerCase()}
+                            lines={away.map((shift) => ({
+                              key: shift.id,
+                              eventId: shift.inquiry_id,
+                              event: shift.project.toLowerCase(),
+                              when: `${shortDate(shift.day)} ${tinySpan(shift.starts, shift.ends)}`,
+                            }))}
+                          />
+                        </div>
                       </td>
                     );
                   })}
@@ -302,35 +303,14 @@ export function ProductionSchedule({ view, api, onChanged }: Omit<BoardProps, "m
       <ShiftDialog
         draft={draft}
         view={view}
+        otherShifts={elsewhere}
         days={view.days.map((row) => row.day)}
         busy={change.busy}
         onClose={() => setDraft(null)}
         onSave={async (next) => {
           if (!next.days.length || !next.profile_id || !next.starts || !next.ends) return;
-          // the same hours on each day chosen: a shift a day
-          const saved = await change.run(async () => {
-            for (const day of [...next.days].sort()) {
-              await api.saveShift({
-                inquiry_id: view.production.inquiry_id,
-                ...(next.id ? { id: next.id } : {}),
-                profile_id: next.profile_id,
-                day,
-                starts: next.starts,
-                ends: next.ends,
-                role: next.role.trim(),
-                location: next.location.trim(),
-              });
-            }
-            // what they're paid lives on this production, set right here with their shift
-            if (view.canPay) {
-              const rate = typedRate(next.pay, next.per);
-              const before = view.rates[next.profile_id] ?? null;
-              if (rate?.cents !== before?.cents || rate?.per !== before?.per) {
-                await api.setRate(view.production.inquiry_id, next.profile_id, rate);
-              }
-            }
-            return true;
-          });
+          // the same hours on each day chosen: a shift a day, and their pay on this production
+          const saved = await change.run(() => saveShiftDraft(api, view, next));
           if (!saved) return;
           setDraft(null);
           const count = next.days.length;
@@ -347,9 +327,11 @@ export function ProductionSchedule({ view, api, onChanged }: Omit<BoardProps, "m
   );
 }
 
-function ShiftDialog({
+export function ShiftDialog({
   draft,
   view,
+  otherShifts,
+  showProduction = false,
   days,
   busy,
   onClose,
@@ -358,6 +340,10 @@ function ShiftDialog({
 }: {
   draft: ShiftDraft | null;
   view: BoardProps["view"];
+  /** everyone's shifts on the studio's other productions, to show what else they're on */
+  otherShifts: ElsewhereShift[];
+  /** opened from the studio's schedule, so it says which production the shift is on */
+  showProduction?: boolean;
   days: string[];
   busy: boolean;
   onClose: () => void;
@@ -416,18 +402,67 @@ function ShiftDialog({
     missing.starts ? "when it starts" : "",
     missing.ends ? "when it ends" : "",
   ].filter(Boolean);
-  // their other shifts on the same days that this one would run over
-  const clashes =
-    form.profile_id && form.starts && form.ends
-      ? view.shifts.filter(
-          (shift) =>
-            shift.profile_id === form.profile_id &&
-            shift.id !== form.id &&
-            form.days.includes(shift.day) &&
-            shiftsOverlap(form.starts, form.ends, shift.starts, shift.ends),
-        )
+  // the shifts this one would run over for someone: here, and on the studio's other productions
+  const clashesFor = <
+    T extends { id: string; profile_id: string; day: string; starts: string; ends: string },
+  >(
+    profileId: string,
+    against: T[],
+  ) =>
+    profileId && form.starts && form.ends
+      ? [
+          ...new Map(
+            form.days
+              .flatMap((day) =>
+                shiftClashes(
+                  {
+                    ...(form.id ? { id: form.id } : {}),
+                    profile_id: profileId,
+                    day,
+                    starts: form.starts,
+                    ends: form.ends,
+                  },
+                  against,
+                ),
+              )
+              .map((shift) => [shift.id, shift]),
+          ).values(),
+        ]
       : [];
+  const hereClashes = clashesFor(form.profile_id, view.shifts);
+  const awayClashes = clashesFor(form.profile_id, otherShifts);
+  const clashes = [...hereClashes, ...awayClashes];
   const whoName = who ? firstName(who.name) : "they";
+  // beside each name: whether they'd clash, or are already somewhere else on the days picked
+  const busyFor = (profileId: string) => {
+    if (!form.days.length) return null;
+    // only other productions: a clash on this one is said once they're picked
+    const clash = clashesFor(profileId, otherShifts);
+    if (clash.length) {
+      return {
+        clash: true,
+        words: clash
+          .map(
+            (shift) =>
+              `${shift.project}, ${shortDate(shift.day)} ${tinySpan(shift.starts, shift.ends)}`,
+          )
+          .join(" · "),
+      };
+    }
+    const there = otherShifts.filter(
+      (shift) => shift.profile_id === profileId && form.days.includes(shift.day),
+    );
+    if (!there.length) return null;
+    return {
+      clash: false,
+      words: there
+        .map(
+          (shift) =>
+            `${shift.project}, ${shortDate(shift.day)} ${tinySpan(shift.starts, shift.ends)}`,
+        )
+        .join(" · "),
+    };
+  };
 
   function toggleDay(day: string) {
     if (!form) return;
@@ -472,6 +507,9 @@ function ShiftDialog({
           {editing ? "change the shift" : count > 1 ? `add ${count} shifts` : "add a shift"}
           {who ? <span> for {firstName(who.name)}</span> : null}
         </DialogTitle>
+        {showProduction ? (
+          <p className="studio-shift-on">on {view.production.project_name}</p>
+        ) : null}
         <DialogDescription className="sr-only">
           who works when, as what, and where.
         </DialogDescription>
@@ -489,24 +527,37 @@ function ShiftDialog({
               </Link>
             </span>
             <div className="studio-shift-picks">
-              {people.map((person) => (
-                <button
-                  key={person.id}
-                  type="button"
-                  aria-pressed={form.profile_id === person.id}
-                  className={cn("studio-shift-pick", form.profile_id === person.id && "is-on")}
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      profile_id: person.id,
-                      ...(person.id === form.profile_id ? {} : rateFields(view.rates[person.id])),
-                    })
-                  }
-                >
-                  <i aria-hidden="true">{firstName(person.name).charAt(0).toLowerCase()}</i>
-                  {firstName(person.name)}
-                </button>
-              ))}
+              {people.map((person) => {
+                const busy = busyFor(person.id);
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    aria-pressed={form.profile_id === person.id}
+                    className={cn(
+                      "studio-shift-pick",
+                      form.profile_id === person.id && "is-on",
+                      busy?.clash && "is-busy",
+                    )}
+                    title={busy ? `also on ${busy.words}` : undefined}
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        profile_id: person.id,
+                        ...(person.id === form.profile_id ? {} : rateFields(view.rates[person.id])),
+                      })
+                    }
+                  >
+                    <i aria-hidden="true">{firstName(person.name).charAt(0).toLowerCase()}</i>
+                    {firstName(person.name)}
+                    {busy ? (
+                      <small className={cn("studio-shift-busy", busy.clash && "is-clash")}>
+                        also on
+                      </small>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -633,11 +684,20 @@ function ShiftDialog({
               />
             </div>
           </div>
-          {clashes.length ? (
+          {hereClashes.length ? (
             <p className="studio-shift-clash" role="status">
-              {whoName} already {clashes.length === 1 ? "has a shift" : "has shifts"} then:{" "}
-              {clashes
-                .map((shift) => `${shortDayLabel(shift.day)} ${tinySpan(shift.starts, shift.ends)}`)
+              {whoName} already {hereClashes.length === 1 ? "has a shift" : "has shifts"} then:{" "}
+              {hereClashes
+                .map((shift) => `${shortDate(shift.day)} ${tinySpan(shift.starts, shift.ends)}`)
+                .join(", ")}
+            </p>
+          ) : null}
+          {awayClashes.length ? (
+            <p className="studio-shift-clash" role="status">
+              {whoName} is also on{" "}
+              {[...new Set(awayClashes.map((shift) => shift.project))].join(" and ")} then:{" "}
+              {awayClashes
+                .map((shift) => `${shortDate(shift.day)} ${tinySpan(shift.starts, shift.ends)}`)
                 .join(", ")}
             </p>
           ) : null}
@@ -711,7 +771,11 @@ function ShiftDialog({
               )}
             >
               {confirmOverlap && clashes.length ? (
-                `this runs over a shift ${whoName} already has. add it anyway?`
+                awayClashes.length && !hereClashes.length ? (
+                  `${whoName} is also on ${shortProjectName(awayClashes[0]!.project).toLowerCase()} then. keep both?`
+                ) : (
+                  `this runs over a shift ${whoName} already has. add it anyway?`
+                )
               ) : tried && !ready ? (
                 `still to pick: ${missingWords.join(", ")}`
               ) : hours ? (
@@ -776,7 +840,9 @@ function ShiftDialog({
                   {busy
                     ? "saving…"
                     : confirmOverlap && clashes.length
-                      ? "add it anyway"
+                      ? awayClashes.length && !hereClashes.length
+                        ? "keep both"
+                        : "add it anyway"
                       : editing
                         ? "save"
                         : count > 1

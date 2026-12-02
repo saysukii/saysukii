@@ -44,6 +44,7 @@ import {
   type ProductionTaskView,
   type ProductionView,
   type MemberRate,
+  type StudioSchedule,
   PRODUCTION_CHANGED,
 } from "@/lib/os/production";
 
@@ -556,11 +557,69 @@ function seedWrapped(): PreviewProduction {
   };
 }
 
+/** a supper on lumen's second day: nina's on both that evening */
+function seedSupper(): PreviewProduction {
+  const inquiryId = PREVIEW_IDS.inquirySupper;
+  const id = (n: number) => `83000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  return {
+    production: {
+      inquiry_id: inquiryId,
+      slug: "harbor-house-winter-supper",
+      project_name: "Harbor House Winter Supper",
+      studio_address: STUDIO_ADDRESS,
+      dress_code: DEFAULT_DRESS_CODE,
+      vision_proposal_id: null,
+      vision_pages: [],
+      vision_path: null,
+      vision_stamp: null,
+      hours_sent_at: null,
+      shared_at: null,
+      reflection: "",
+      created_at: now(),
+      updated_at: now(),
+    },
+    crew: [PREVIEW_ADMIN_ID, CARA, NINA, MAYA],
+    told: [],
+    pending: [CARA, NINA, MAYA],
+    rates: {
+      [CARA]: { cents: 2800, per: "hour" },
+      [NINA]: { cents: 2500, per: "hour" },
+      [MAYA]: { cents: 22000, per: "production" },
+    },
+    shifts: [
+      sampleShift(inquiryId, 31, CARA, 7, "14:00", "20:00", "lead", "The Shelbourne by Proper"),
+      sampleShift(inquiryId, 32, NINA, 7, "17:00", "22:00", "install", "The Shelbourne by Proper"),
+      sampleShift(
+        inquiryId,
+        33,
+        MAYA,
+        7,
+        "15:00",
+        "21:00",
+        "production hands",
+        "The Shelbourne by Proper",
+      ),
+    ].map((shift) => ({ ...shift, notified_at: null })),
+    days: [[7, "2:00pm – 11:00pm"]].map(([offset, hours], index) => ({
+      id: id(100 + index),
+      inquiry_id: inquiryId,
+      day: day(offset as number),
+      hours: hours as string,
+      created_at: now(),
+    })),
+    items: [],
+    stems: [],
+    tasks: [],
+    files: [],
+  };
+}
+
 function seed(): PreviewState {
   return {
     productions: {
       [PREVIEW_IDS.inquiryProduction]: seedProduction(),
       [PREVIEW_IDS.inquiryWrapped]: seedWrapped(),
+      [PREVIEW_IDS.inquirySupper]: seedSupper(),
     },
     members: MEMBERS,
     rates: {
@@ -666,6 +725,13 @@ function repair(state: PreviewState): PreviewState {
       lumen.pending = [...new Set([...(lumen.pending ?? []), MAYA])];
     }
     done.add("share-flow");
+  }
+  // the studio's one schedule came later: a second running production, so a clash shows
+  if (!done.has("studio-schedule-sample")) {
+    if (!state.productions[PREVIEW_IDS.inquirySupper]) {
+      state.productions[PREVIEW_IDS.inquirySupper] = seedSupper();
+    }
+    done.add("studio-schedule-sample");
   }
   state.repairs = [...done];
   try {
@@ -913,6 +979,9 @@ function view(inquiryId: string, viewer: { id: string; role: AppRole }): Product
     })(),
     unshared: isAdmin ? [...(kept.pending ?? [])] : [],
     told: isAdmin ? [...(kept.told ?? [])] : [],
+    // the preview sends no email, so it has no details or departures waiting to be shared
+    detailsChanged: false,
+    departures: [],
     stemSuggestions: isAdmin
       ? [
           ...new Set(
@@ -1384,6 +1453,41 @@ export const previewProduction = {
         .sort((a, b) => (a.first ?? "9").localeCompare(b.first ?? "9")),
     };
   },
+  /** the studio's one production schedule, as the server gives it */
+  schedule(): StudioSchedule {
+    const listed = previewProduction.all().productions.filter((row) => row.status !== "wrapped");
+    const state = read();
+    const productions = listed.flatMap((row) => {
+      const item = state.productions[row.inquiry_id];
+      if (!item) return [];
+      return [
+        {
+          inquiry_id: row.inquiry_id,
+          project_name: item.production.project_name,
+          path: row.path,
+          status: row.status,
+          venue: row.venue,
+          has_team: item.production.has_team !== false,
+          days: item.days
+            .map((entry) => ({ day: entry.day, hours: entry.hours }))
+            .sort((a, b) => a.day.localeCompare(b.day)),
+        },
+      ];
+    });
+    return {
+      productions,
+      shifts: productions.flatMap((row) =>
+        (state.productions[row.inquiry_id]?.shifts ?? []).map(
+          ({ notified_at: _sent, created_at: _made, ...shift }) => shift,
+        ),
+      ),
+      people: state.members.map((member) => ({
+        id: member.id,
+        name: member.full_name,
+        active: member.active,
+      })),
+    };
+  },
   saveShift(input: {
     inquiry_id: string;
     id?: string;
@@ -1726,6 +1830,7 @@ export const previewProduction = {
             last,
             venue: inquiry.venue_text?.split(",")[0]?.trim() ?? "",
             address: inquiry.venue_text?.trim() ?? "",
+            studio_address: item.production.studio_address ?? "",
             open: teamCanOpen(status),
             days: item.days.map((row) => row.day).sort(),
             people: (item.crew ?? []).flatMap((id) => {

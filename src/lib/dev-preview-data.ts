@@ -53,6 +53,7 @@ export const PREVIEW_IDS = {
   inquiryFenty: FENTY_DEMO_INQUIRY,
   inquiryProduction: "20000000-0000-4000-8000-000000000041",
   inquiryWrapped: "20000000-0000-4000-8000-000000000042",
+  inquirySupper: "20000000-0000-4000-8000-000000000043",
   proposalDraft: "40000000-0000-4000-8000-000000000041",
   proposalSent: "40000000-0000-4000-8000-000000000042",
   proposalAccepted: "40000000-0000-4000-8000-000000000043",
@@ -560,6 +561,18 @@ const inquiries: InquiryRow[] = [
     source: "Website",
     message: `Dates: ${dateOnly(10)}, ${dateOnly(11)}\nA live launch with two stages and a grand entrance.`,
     received_at: iso(-40),
+  }),
+  // a supper booked on one of lumen's days, so the studio's schedule has a clash to show
+  inquiry(PREVIEW_IDS.inquirySupper, PREVIEW_IDS.clientHarbor, "booked", {
+    event_type: "corporate",
+    event_name: "Harbor House Winter Supper",
+    event_date: dateOnly(7),
+    venue_text: "The Shelbourne by Proper, 1801 Collins Ave, Miami Beach",
+    guest_count: 60,
+    budget_range: "$5,000–$10,000",
+    source: "Referral",
+    message: "A long supper table on the terrace, low and candlelit.",
+    received_at: iso(-25),
   }),
   inquiry("20000000-0000-4000-8000-000000000026", PREVIEW_IDS.clientLumen, "closed", {
     status: "closed",

@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 
 import { BloomWait, releaseLoginBloom } from "@/components/portal/StudioLoader";
 import { ProductionBoard, TeamHeader } from "@/components/production/ProductionBoard";
+import { firstName, shortProjectName, type ProductionView } from "@/lib/os/production";
 import { useProductionApi } from "@/lib/production-api";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +28,31 @@ export function ProductionPage({ slug, asTeam = false }: { slug: string; asTeam?
   useEffect(() => {
     if (view) document.title = view.title.toLowerCase();
   }, [view]);
+
+  // leaving a shared production with changes the gang hasn't heard: a nudge to share them
+  const navigate = useNavigate();
+  const latest = useRef<ProductionView | null>(null);
+  latest.current = view;
+  useEffect(
+    () => () => {
+      const last = latest.current;
+      if (!last || asTeam) return;
+      const words = unsharedNudge(last);
+      if (!words) return;
+      toast(words.title, {
+        description: words.body,
+        duration: 12_000,
+        action: {
+          label: "share",
+          onClick: () =>
+            void navigate({ to: "/production/$slug", params: { slug }, search: { share: "1" } }),
+        },
+      });
+    },
+    // once, as the page is left
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slug],
+  );
 
   if (page.isPending) return <BloomWait label="opening the production" />;
 
@@ -110,4 +137,29 @@ export function ProductionPage({ slug, asTeam = false }: { slug: string; asTeam?
       />
     </div>
   );
+}
+
+/**
+ * What to nudge sukii with on leaving a shared production that has changes the gang hasn't heard:
+ * who's waiting on their schedule, or that the details changed. Nothing before its first share,
+ * while it's still being made.
+ */
+function unsharedNudge(view: ProductionView) {
+  if (view.viewer.role !== "admin" || !view.production.shared_at) return null;
+  const waiting = [...view.unshared, ...view.departures].flatMap((id) => {
+    const person = view.people.find((item) => item.id === id && item.active);
+    return person ? [firstName(person.name).toLowerCase()] : [];
+  });
+  const names = [...new Set(waiting)];
+  if (!names.length && !view.detailsChanged) return null;
+  const project = shortProjectName(view.production.project_name).toLowerCase();
+  const who =
+    names.length === 0
+      ? "the gang hasn't heard the new details yet."
+      : names.length === 1
+        ? `${names[0]} hasn't heard yet.`
+        : names.length === 2
+          ? `${names[0]} and ${names[1]} haven't heard yet.`
+          : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)} haven't heard yet.`;
+  return { title: `${project} has changes to share`, body: who };
 }

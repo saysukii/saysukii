@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 // every five minutes: once a production is shared, a member hears when they're put on it or given
-// a task; and the studio gets the hours of each production whose last shift has ended
+// a task, and the day before their first shift; and the studio gets the hours of each production
+// whose last shift has ended
 export const Route = createFileRoute("/api/cron/production-notices")({
   server: {
     handlers: {
@@ -17,9 +18,14 @@ async function handleProductionNotices(request: Request) {
 
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { sendDueHours, sendNewsLetters } = await import("@/lib/os/production.server");
+    const { sendDueHours, sendNewsLetters, sendShiftReminders } =
+      await import("@/lib/os/production.server");
     const news = await sendNewsLetters(supabaseAdmin);
-    return Response.json({ news, hours: await sendDueHours(supabaseAdmin) });
+    // the day before someone's first shift, from 10am studio time
+    const reminders = await sendShiftReminders(supabaseAdmin).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    return Response.json({ news, reminders, hours: await sendDueHours(supabaseAdmin) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Production notices failed";
     return Response.json({ error: message }, { status: 500 });

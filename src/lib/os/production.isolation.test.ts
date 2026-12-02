@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { steadyLink } from "../app-file-link";
+import {
+  calendarShift,
+  googleCalendarLink,
+  icsFile,
+  packShifts,
+  unpackShifts,
+} from "../shift-calendar";
+
 import {
   assignmentHeadline,
   firstName,
@@ -19,6 +28,14 @@ import {
   dayWindow,
   productionPhase,
   productionSchedule,
+  shiftsCollide,
+  shiftClashes,
+  clashingShiftIds,
+  shortProjectName,
+  overlapMinutes,
+  scheduleChanges,
+  shiftReminderDue,
+  detailChanges,
 } from "./production";
 
 describe("the production's name and address", () => {
@@ -316,5 +333,239 @@ describe("the schedule's hours", () => {
       csv[5],
       '"Lumen, Live",Theo Brandt,2026-12-01,4:00 pm,10:00 pm,6,production,studio,,,',
     );
+  });
+});
+
+describe("clashes across the studio's schedule", () => {
+  const shift = (id: string, profile_id: string, day: string, starts: string, ends: string) => ({
+    id,
+    profile_id,
+    day,
+    starts,
+    ends,
+  });
+
+  it("finds a person on two productions at once", () => {
+    const lumen = shift("a", "nina", "2026-12-07", "19:00", "23:00");
+    const supper = shift("b", "nina", "2026-12-07", "17:00", "22:00");
+    assert.equal(shiftsCollide(lumen, supper), true);
+    assert.deepEqual(
+      shiftClashes(lumen, [supper]).map((row) => row.id),
+      ["b"],
+    );
+  });
+
+  it("lets back-to-back shifts be", () => {
+    const morning = shift("a", "nina", "2026-12-07", "09:00", "13:00");
+    const evening = shift("b", "nina", "2026-12-07", "13:00", "18:00");
+    assert.equal(shiftsCollide(morning, evening), false);
+  });
+
+  it("reaches past midnight into the next day", () => {
+    const late = shift("a", "cara", "2026-12-07", "20:00", "02:00");
+    const early = shift("b", "cara", "2026-12-08", "01:00", "06:00");
+    assert.equal(shiftsCollide(late, early), true);
+  });
+
+  it("only counts the same person, and never the shift itself", () => {
+    const one = shift("a", "nina", "2026-12-07", "10:00", "18:00");
+    assert.deepEqual(
+      shiftClashes(one, [one, shift("b", "cara", "2026-12-07", "10:00", "18:00")]),
+      [],
+    );
+  });
+
+  it("marks both shifts of a clash", () => {
+    const ids = clashingShiftIds([
+      shift("a", "nina", "2026-12-07", "19:00", "23:00"),
+      shift("b", "nina", "2026-12-07", "17:00", "22:00"),
+      shift("c", "cara", "2026-12-07", "17:00", "22:00"),
+    ]);
+    assert.deepEqual([...ids].sort(), ["a", "b"]);
+  });
+
+  it("shortens a project name for the week", () => {
+    assert.equal(shortProjectName("Lumen Studio: Live + Labs"), "Lumen Studio");
+    assert.equal(shortProjectName("Elena + Marco Wedding"), "Elena + Marco Wedding");
+    assert.equal(shortProjectName("Harbor House Winter Supper"), "Harbor House Winter…");
+  });
+});
+
+describe("how long someone's shifts meet", () => {
+  it("counts the time two shifts share", () => {
+    const lumen = { day: "2026-12-07", starts: "19:00", ends: "23:00" };
+    const supper = { day: "2026-12-07", starts: "17:00", ends: "22:00" };
+    assert.equal(overlapMinutes(lumen, supper), 180);
+  });
+
+  it("is none when they don't meet", () => {
+    const morning = { day: "2026-12-07", starts: "09:00", ends: "13:00" };
+    const evening = { day: "2026-12-07", starts: "13:00", ends: "18:00" };
+    assert.equal(overlapMinutes(morning, evening), 0);
+  });
+
+  it("reaches past midnight", () => {
+    const late = { day: "2026-12-07", starts: "22:00", ends: "02:00" };
+    const early = { day: "2026-12-08", starts: "01:00", ends: "05:00" };
+    assert.equal(overlapMinutes(late, early), 60);
+  });
+});
+
+describe("a file's link, kept steady when a production is fetched again", () => {
+  const start = Date.parse("2026-12-01T12:00:00Z");
+  const kept = { href: "/file/documents/vision.pdf?token=one", at: start };
+
+  it("keeps the link in hand for the same file, so nothing reloads", () => {
+    const next = steadyLink(kept, "/file/documents/vision.pdf?token=two", start + 60_000);
+    assert.equal(next.href, kept.href);
+  });
+
+  it("takes the new link for a different file", () => {
+    const next = steadyLink(kept, "/file/documents/other.pdf?token=two", start + 60_000);
+    assert.equal(next.href, "/file/documents/other.pdf?token=two");
+  });
+
+  it("takes the new link once the old one is close to running out", () => {
+    const next = steadyLink(kept, "/file/documents/vision.pdf?token=two", start + 29 * 60_000);
+    assert.equal(next.href, "/file/documents/vision.pdf?token=two");
+  });
+
+  it("lets a file go when it's gone", () => {
+    assert.equal(steadyLink(kept, null, start + 1000).href, null);
+  });
+});
+
+describe("what changed in someone's schedule since they were sent it", () => {
+  const shift = (id: string, day: string, starts: string, ends: string, location = "studio") => ({
+    id,
+    day,
+    starts,
+    ends,
+    location,
+  });
+  const sent = [
+    shift("a", "2026-12-06", "14:00", "22:00"),
+    shift("b", "2026-12-07", "19:00", "23:00"),
+    shift("c", "2026-12-09", "16:00", "22:00"),
+  ];
+
+  it("keeps what didn't change, and says what did", () => {
+    const now = [
+      shift("a", "2026-12-06", "14:00", "22:00"),
+      shift("b", "2026-12-07", "18:00", "23:00"),
+      shift("d", "2026-12-10", "18:00", "23:00", "Pérez Art Museum Miami"),
+    ];
+    const changes = scheduleChanges(sent, now);
+    assert.deepEqual(
+      changes.map((change) => change.kind),
+      ["same", "changed", "removed", "new"],
+    );
+    const changed = changes[1]!;
+    assert.equal(changed.kind === "changed" && changed.was?.starts, "19:00");
+  });
+
+  it("counts a new place as a change", () => {
+    const changes = scheduleChanges(sent.slice(0, 1), [
+      shift("a", "2026-12-06", "14:00", "22:00", "Pérez Art Museum Miami"),
+    ]);
+    assert.equal(changes[0]!.kind, "changed");
+  });
+
+  it("is all the same when nothing moved", () => {
+    assert.ok(scheduleChanges(sent, sent).every((change) => change.kind === "same"));
+  });
+});
+
+describe("the reminder 24 hours before each shift", () => {
+  // the studio keeps eastern time: 7pm on 12/7 is 00:00 utc on 12/8
+  const shift = { day: "2026-12-07", starts: "19:00" };
+
+  it("is due from 24 hours before the shift", () => {
+    assert.equal(
+      shiftReminderDue(shift, Date.parse("2026-12-07T00:00:00Z"))?.key,
+      "2026-12-07 19:00",
+    );
+  });
+
+  it("isn't due any earlier", () => {
+    assert.equal(shiftReminderDue(shift, Date.parse("2026-12-06T23:59:00Z")), null);
+  });
+
+  it("isn't due once the shift has started", () => {
+    assert.equal(shiftReminderDue(shift, Date.parse("2026-12-08T00:00:00Z")), null);
+  });
+});
+
+describe("what changed about the event since it was shared", () => {
+  const sent = {
+    venue: "Pérez Art Museum Miami",
+    venueAddress: "1103 Biscayne Blvd, Miami, FL",
+    studioAddress: "800 Silks Run, Hallandale Beach",
+    dressCode: "on site: all black",
+    days: [
+      { day: "2026-12-06", hours: "10:00am – 10:00pm" },
+      { day: "2026-12-08", hours: "10:00am – 7:00pm" },
+    ],
+  };
+
+  it("says nothing when nothing moved", () => {
+    assert.deepEqual(detailChanges(sent, sent), []);
+  });
+
+  it("names only what changed", () => {
+    const lines = detailChanges(sent, {
+      ...sent,
+      dressCode: "on site: all white",
+      days: [
+        { day: "2026-12-06", hours: "9:00am – 10:00pm" },
+        { day: "2026-12-11", hours: "9:00am – 1:00pm" },
+      ],
+    });
+    assert.deepEqual(
+      lines.map((line) => `${line.label}: ${line.value}`),
+      [
+        "dress code: on site: all white",
+        "sun 12/6: 9:00am – 10:00pm",
+        "tue 12/8: no longer a production day",
+        "fri 12/11: 9:00am – 1:00pm",
+      ],
+    );
+  });
+});
+
+describe("a shift on someone's own calendar", () => {
+  const event = calendarShift({
+    projectName: "Lumen Studio: Live + Labs",
+    shift: { day: "2026-12-07", starts: "19:00", ends: "23:00", location: "studio" },
+    address: "800 Silks Run, Hallandale Beach",
+    url: "https://inside.saysukii.com/production/lumen-studio-live-labs",
+  })!;
+
+  it("is titled the way the production's link is, at the studio's time", () => {
+    assert.equal(event.title, "Say Sukii x Lumen Studio: Live + Labs");
+    // 7pm eastern is midnight utc
+    assert.equal(event.start, "2026-12-08T00:00:00.000Z");
+    assert.equal(event.end, "2026-12-08T04:00:00.000Z");
+    assert.equal(event.location, "800 Silks Run, Hallandale Beach");
+  });
+
+  it("runs past midnight into the next day", () => {
+    const late = calendarShift({
+      projectName: "Lumen",
+      shift: { day: "2026-12-07", starts: "22:00", ends: "02:00", location: "venue" },
+    })!;
+    assert.equal(late.end, "2026-12-08T07:00:00.000Z");
+  });
+
+  it("travels in a link and comes back the same", () => {
+    assert.deepEqual(unpackShifts(packShifts([event])), [event]);
+    assert.deepEqual(unpackShifts("not shifts"), []);
+  });
+
+  it("makes a calendar file and a google link", () => {
+    const file = icsFile([event]);
+    assert.match(file, /SUMMARY:Say Sukii x Lumen Studio: Live \+ Labs/);
+    assert.match(file, /DTSTART:20261208T000000Z/);
+    assert.match(googleCalendarLink(event), /dates=20261208T000000Z%2F20261208T040000Z/);
   });
 });

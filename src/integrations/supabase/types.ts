@@ -534,9 +534,39 @@ export type ProductionRow = {
   shared_at: string | null;
   /** whether it has a team: a crew, a schedule, and sharing. a smaller engagement may not */
   has_team?: boolean;
+  /** the event's details as they were last shared, so an update can say only what changed */
+  sent_details?: ProductionDetails | null;
   reflection: string;
   created_at: string;
   updated_at: string;
+};
+
+/** what the crew is told about the event itself, apart from their own shifts */
+export type ProductionDetails = {
+  venue: string;
+  venueAddress: string;
+  studioAddress: string;
+  dressCode: string;
+  days: Array<{ day: string; hours: string }>;
+};
+
+/** what one person has done with one notice on their bell, kept for every device they use */
+export type NoticeStateRow = {
+  profile_id: string;
+  notice_id: string;
+  toasted_at: string | null;
+  read_at: string | null;
+  cleared_at: string | null;
+  updated_at: string;
+};
+
+/** someone taken off a production after they'd been told they were on it, until the next share */
+export type ProductionDepartureRow = {
+  inquiry_id: string;
+  profile_id: string;
+  removed_at: string;
+  /** the shifts they'd been sent, so their note can say which days are off */
+  shifts: SentShift[] | null;
 };
 
 export type ProductionDayRow = {
@@ -591,12 +621,23 @@ export type ProductionTaskRow = {
   updated_at: string;
 };
 
+/** a shift as it was last sent to someone: enough to show it crossed out when it changes */
+export type SentShift = {
+  id: string;
+  day: string;
+  starts: string;
+  ends: string;
+  location: string;
+};
+
 export type ProductionPersonRow = {
   inquiry_id: string;
   profile_id: string;
   added_at: string;
   notified_at: string | null;
   changed_at: string | null;
+  /** the schedule they were last sent, for showing what changed in the next one */
+  sent_schedule?: SentShift[] | null;
 };
 
 export type ProductionTaskPersonRow = {
@@ -618,6 +659,8 @@ export type ProductionShiftRow = {
   role: string;
   location: string;
   notified_at: string | null;
+  /** when it was ("2026-12-07 19:00") when its 24-hour reminder went out */
+  reminded_for?: string | null;
   created_at: string;
 };
 
@@ -706,6 +749,8 @@ export type Database = {
       production_shifts: Table<ProductionShiftRow>;
       member_rates: Table<MemberRateRow>;
       production_rates: Table<ProductionRateRow>;
+      production_departures: Table<ProductionDepartureRow>;
+      notice_states: Table<NoticeStateRow>;
       member_notices: Table<MemberNoticeRow>;
     };
     Views: Record<string, never>;

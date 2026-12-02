@@ -52,7 +52,54 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
       paidAt: "2026-11-02T18:00:00.000Z",
     };
     const origin = data.origin.replace(/\/$/, "");
-    const { teamInviteHtml, hoursSummaryHtml } = await import("@/lib/os/production-email");
+    const {
+      teamInviteHtml,
+      hoursSummaryHtml,
+      scheduleLetterHtml,
+      scheduleChangeHtml,
+      reminderHtml,
+      detailsHtml,
+      takenOffHtml,
+    } = await import("@/lib/os/production-email");
+    // the "add these to your calendar" link, made from the sample shifts like the real one
+    const { addToCalendarLink, calendarShift } = await import("@/lib/shift-calendar");
+    const calendarLink = (
+      list: Array<{ day: string; starts: string; ends: string; location: string }>,
+    ) =>
+      addToCalendarLink(
+        origin,
+        list.flatMap((item) => {
+          const event = calendarShift({
+            projectName: "Lumen Studio: Live + Labs",
+            shift: item,
+            address:
+              item.location === "studio"
+                ? "Zero Empty Spaces, 800 Silks Run, Suite 1307, Hallandale Beach, FL 33009"
+                : item.location === "Pérez Art Museum Miami"
+                  ? "1103 Biscayne Blvd, Miami, FL 33132"
+                  : null,
+            url: `${origin}/production/lumen-studio-live-labs`,
+          });
+          return event ? [event] : [];
+        }),
+      );
+    const ninaShifts = [
+      { day: "2026-12-06", starts: "14:00", ends: "22:00", location: "studio" },
+      { day: "2026-12-07", starts: "19:00", ends: "23:00", location: "studio" },
+      { day: "2026-12-10", starts: "07:00", ends: "13:00", location: "Pérez Art Museum Miami" },
+    ];
+    const mayaShifts = [
+      { day: "2026-12-07", starts: "15:00", ends: "21:00", location: "The Shelbourne by Proper" },
+      { day: "2026-12-09", starts: "16:00", ends: "22:00", location: "studio" },
+    ];
+    // a shift as the studio keeps what it sent someone
+    const sent = (id: string, day: string, starts: string, ends: string, location: string) => ({
+      id,
+      day,
+      starts,
+      ends,
+      location,
+    });
     const { hoursCsv, hoursSummary } = await import("@/lib/os/production");
     // a sample production a week out: two people's shifts, one hourly and one flat
     const shift = (
@@ -91,6 +138,8 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
           invitedBy: "Sukii",
           given: "Maya Lopez",
           projectName: "Lumen Studio: Live + Labs",
+          shifts: mayaShifts,
+          calendarUrl: calendarLink(mayaShifts),
           origin,
         }),
       },
@@ -101,6 +150,121 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
           role: "admin",
           invitedBy: "Sukii",
           given: "Cara Ortiz",
+          origin,
+        }),
+      },
+      {
+        caption:
+          "to the team — sukii shares a production with someone already in the studio: their schedule",
+        html: scheduleLetterHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Nina Park",
+          sharedBy: "Sukii",
+          shifts: ninaShifts,
+          calendarUrl: calendarLink(ninaShifts),
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — share updates: their schedule changed, just what's new",
+        html: scheduleChangeHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Nina Park",
+          sharedBy: "Sukii",
+          changes: [
+            { kind: "same", now: sent("a", "2026-12-06", "14:00", "22:00", "studio") },
+            {
+              kind: "changed",
+              was: sent("b", "2026-12-07", "19:00", "23:00", "studio"),
+              now: sent("b", "2026-12-07", "18:00", "23:00", "studio"),
+            },
+            { kind: "removed", was: sent("c", "2026-12-09", "16:00", "22:00", "studio") },
+            {
+              kind: "same",
+              now: sent("d", "2026-12-10", "07:00", "13:00", "Pérez Art Museum Miami"),
+            },
+            {
+              kind: "new",
+              now: sent("e", "2026-12-10", "18:00", "23:00", "Pérez Art Museum Miami"),
+            },
+          ],
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — share updates: a shift moved to another day",
+        html: scheduleChangeHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Maya Lopez",
+          sharedBy: "Sukii",
+          changes: [
+            {
+              kind: "changed",
+              was: sent("f", "2026-12-08", "16:00", "22:00", "studio"),
+              now: sent("f", "2026-12-09", "16:00", "22:00", "studio"),
+            },
+          ],
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — 24 hours before their first shift (on its own)",
+        html: reminderHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Nina Park",
+          first: true,
+          when: "tomorrow",
+          shift: { day: "2026-12-06", starts: "14:00", ends: "22:00", location: "studio" },
+          address: "Zero Empty Spaces, 800 Silks Run, Suite 1307, Hallandale Beach, FL 33009",
+          dressCode: "in studio: cozy, comfortable, whatever you'd like\non site: all black",
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — 24 hours before their next shift (on its own)",
+        html: reminderHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Nina Park",
+          first: false,
+          when: "tomorrow",
+          shift: {
+            day: "2026-12-10",
+            starts: "07:00",
+            ends: "13:00",
+            location: "Pérez Art Museum Miami",
+          },
+          address: "1103 Biscayne Blvd, Miami, FL 33132",
+          dressCode: "in studio: cozy, comfortable, whatever you'd like\non site: all black",
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — share updates: the event's details changed (to everyone on it)",
+        html: detailsHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Nina Park",
+          sharedBy: "Sukii",
+          lines: [
+            { label: "dress code", value: "in studio: cozy · on site: all white" },
+            { label: "sun 12/6", value: "9:00am – 10:00pm" },
+            { label: "tue 12/8", value: "no longer a production day" },
+          ],
+          url: productionUrl,
+          origin,
+        }),
+      },
+      {
+        caption: "to the team — share updates: a shift was taken off (and nothing new)",
+        html: takenOffHtml({
+          projectName: "Lumen Studio: Live + Labs",
+          given: "Maya Lopez",
+          sharedBy: "Sukii",
+          shifts: [{ day: "2026-12-09", starts: "16:00", ends: "22:00", location: "studio" }],
           origin,
         }),
       },

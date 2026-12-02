@@ -40,3 +40,6 @@ dist-ssr
 
 # a local vercel build
 .vercel
+
+# the supabase cli keeps its link and scratch files here
+supabase/.temp/

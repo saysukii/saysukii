@@ -4,6 +4,9 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { ScheduleDesk } from "@/components/portal/ScheduleDesk";
 import { MemberSchedule } from "@/components/production/MemberSchedule";
+import { useStudioSchedule } from "@/components/production/studio-schedule";
+import { ProductionWeek } from "@/components/production/ProductionWeek";
+import { hasAccess } from "@/lib/os/access";
 import { getDevPreviewAppointments, getDevPreviewPipeline } from "@/lib/dev-preview";
 import {
   listAppointments,
@@ -14,10 +17,21 @@ import {
 import { EVENT_LABEL } from "@/lib/os/inquiry-desk";
 import { inquiryHoldDates } from "@/lib/os/inquiry-holds";
 import { listInquiryPipeline } from "@/lib/os/inquiries.functions";
-import { readBookings, type MeetingBrief, type StudioBooking } from "@/lib/studio-bookings";
+import { useProductionApi } from "@/lib/production-api";
+import {
+  readBookings,
+  studioDay,
+  type MeetingBrief,
+  type StudioBooking,
+} from "@/lib/studio-bookings";
 import { useDevPreview } from "@/lib/use-dev-preview";
 
+/** the schedule's two books: sukii's appointments, and the studio's productions */
+type ScheduleView = "appointments" | "productions";
+
 export const Route = createFileRoute("/_authenticated/calendar")({
+  validateSearch: (search: Record<string, unknown>): { view?: "productions" } =>
+    search["view"] === "productions" ? { view: "productions" } : {},
   head: () => ({
     meta: [{ title: "Schedule — Say Sukii OS" }, { name: "robots", content: "noindex" }],
   }),
@@ -32,8 +46,16 @@ function SchedulePage() {
 
 function StudioSchedule() {
   const { profile } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const devPreview = useDevPreview();
   const isAdmin = profile.role === "admin";
+  // the productions book is for the admins who can open productions
+  const canProductions = hasAccess(profile, "productions");
+  const view: ScheduleView =
+    canProductions && search.view === "productions" ? "productions" : "appointments";
+  const productionApi = useProductionApi();
+  const productionSchedule = useStudioSchedule(productionApi, canProductions);
   const fetchAppointments = useServerFn(listAppointments);
   const fetchGoogleEvents = useServerFn(listStudioCalendarEvents);
   const fetchGranola = useServerFn(getGranolaStatus);
@@ -109,12 +131,41 @@ function StudioSchedule() {
   }
 
   const schedule = [...bookings, ...holds].sort(byStart);
+  const todayKey = studioDay(new Date().toISOString());
+  const upcoming = bookings.filter((row) => studioDay(row.startsAt) >= todayKey).length;
+  const tabs = canProductions ? (
+    <div className="studio-file-views studio-schedule-views" role="tablist" aria-label="schedules">
+      {(
+        [
+          ["appointments", "appointments", isPending ? null : upcoming],
+          ["productions", "productions", productionSchedule.data?.productions.length ?? null],
+        ] as Array<[ScheduleView, string, number | null]>
+      ).map(([id, label, count]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={view === id}
+          className={view === id ? "is-on" : undefined}
+          onClick={() =>
+            void navigate({ search: id === "productions" ? { view: "productions" } : {} })
+          }
+        >
+          {label}
+          {count == null ? null : <span>{count}</span>}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  if (view === "productions") return <ProductionWeek tabs={tabs} />;
   return (
     <ScheduleDesk
       bookings={schedule}
       briefs={briefs}
       pending={isPending || pipeline.isPending}
       granolaConnected={granolaConnected}
+      tabs={tabs}
     />
   );
 }

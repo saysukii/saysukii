@@ -15,6 +15,55 @@ export function changeRequestedLine(contactName: string | null | undefined) {
   return first ? `${first} requested a change` : "a change was requested";
 }
 
+/** what this person has done with a notice anywhere they're signed in: toasted, read, cleared */
+export type NoticeState = {
+  notice_id: string;
+  toasted_at: string | null;
+  read_at: string | null;
+  cleared_at: string | null;
+};
+
+type NoticeMark = "toasted" | "read" | "cleared";
+
+// the state from every device, as last fetched; and where this device's own marks are sent
+const shared = new Map<string, NoticeState>();
+let sink: ((ids: string[], mark: NoticeMark) => void) | null = null;
+
+/** where this device sends its marks, so the person's other devices hear them; none in the preview */
+export function setNoticeSink(next: typeof sink) {
+  sink = next;
+}
+
+function send(ids: string[], mark: NoticeMark) {
+  if (ids.length && sink) sink(ids, mark);
+}
+
+/**
+ * The person's notice state from every device: a notice cleared elsewhere goes, and never comes back;
+ * one read or toasted elsewhere is marked so here, so it doesn't pop up again.
+ */
+export function applyNoticeStates(states: NoticeState[]) {
+  for (const state of states) shared.set(state.notice_id, state);
+  const cleared = states.filter((state) => state.cleared_at).map((state) => state.notice_id);
+  if (cleared.length) remember(cleared);
+  const current = read();
+  let changed = false;
+  const next = current.flatMap((notice) => {
+    const state = shared.get(notice.id);
+    if (!state) return [notice];
+    if (state.cleared_at) {
+      changed = true;
+      return [];
+    }
+    const read = notice.read || Boolean(state.read_at);
+    const toasted = notice.toasted || read || Boolean(state.toasted_at);
+    if (read === notice.read && toasted === notice.toasted) return [notice];
+    changed = true;
+    return [{ ...notice, read, toasted }];
+  });
+  if (changed) write(next);
+}
+
 const KEY = "say-sukii-studio-notices";
 // every notice this browser has had, even one cleared from the bell, so it never comes back
 const SEEN_KEY = "say-sukii-studio-notices-seen";
@@ -79,13 +128,19 @@ export function pushNotice(input: {
   const current = read();
   // one already here, or one cleared from the bell, isn't shown again
   if (input.id && hasNotice(input.id)) return;
+  // nor one cleared on another device; one read or toasted there doesn't pop up again here
+  const state = input.id ? shared.get(input.id) : undefined;
+  if (state?.cleared_at) {
+    remember([state.notice_id]);
+    return;
+  }
   const notice: StudioNotice = {
     id: input.id ?? crypto.randomUUID(),
     title: input.title,
     body: input.body,
     createdAt: new Date().toISOString(),
-    read: false,
-    toasted: input.toasted ?? false,
+    read: Boolean(state?.read_at),
+    toasted: (input.toasted ?? false) || Boolean(state?.toasted_at || state?.read_at),
     ...(input.href ? { href: input.href } : {}),
     ...(input.forId ? { forId: input.forId } : {}),
   };
@@ -95,14 +150,21 @@ export function pushNotice(input: {
 
 export function markNoticeToasted(id: string) {
   write(read().map((notice) => (notice.id === id ? { ...notice, toasted: true } : notice)));
+  send([id], "toasted");
 }
 
 export function dismissNotice(id: string) {
   write(read().filter((notice) => notice.id !== id));
+  send([id], "cleared");
 }
 
 export function markNoticesRead() {
-  write(read().map((notice) => ({ ...notice, read: true, toasted: true })));
+  const current = read();
+  write(current.map((notice) => ({ ...notice, read: true, toasted: true })));
+  send(
+    current.filter((notice) => !notice.read).map((notice) => notice.id),
+    "read",
+  );
 }
 
 export const STUDIO_NOTICE_EVENT = EVENT;

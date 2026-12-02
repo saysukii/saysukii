@@ -17,6 +17,7 @@ import {
   listMyProductions,
   listProductionClients,
   listProductions,
+  listStudioSchedule,
   readMemberNotices,
   removeProductionDay,
   removeProductionFile,
@@ -145,6 +146,7 @@ export function useProductionApi() {
     removeFile: useServerFn(removeProductionFile),
     mine: useServerFn(listMyProductions),
     all: useServerFn(listProductions),
+    schedule: useServerFn(listStudioSchedule),
     clients: useServerFn(listProductionClients),
     createManual: useServerFn(createManualProduction),
     notices: useServerFn(listMemberNotices),
@@ -259,6 +261,8 @@ function makeApi(preview: boolean, fns: ServerFns) {
     },
     mine: () => (preview ? quiet(previewProduction.mine()) : fns.mine()),
     all: () => (preview ? quiet(previewProduction.all()) : fns.all()),
+    /** the studio's one production schedule: every running production's days and shifts */
+    schedule: () => (preview ? quiet(previewProduction.schedule()) : fns.schedule()),
     notices: () => (preview ? quiet(previewProduction.notices()) : fns.notices()),
     readNotices: async (ids: string[]) => {
       if (preview) previewProduction.readNotices(ids);
@@ -350,6 +354,7 @@ type ServerFns = {
   removeFile: ReturnType<typeof useServerFn<typeof removeProductionFile>>;
   mine: ReturnType<typeof useServerFn<typeof listMyProductions>>;
   all: ReturnType<typeof useServerFn<typeof listProductions>>;
+  schedule: ReturnType<typeof useServerFn<typeof listStudioSchedule>>;
   clients: ReturnType<typeof useServerFn<typeof listProductionClients>>;
   createManual: ReturnType<typeof useServerFn<typeof createManualProduction>>;
   notices: ReturnType<typeof useServerFn<typeof listMemberNotices>>;

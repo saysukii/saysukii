@@ -6,9 +6,11 @@ import type {
   Database,
   ProductionRow,
   ProductionStatus,
+  ProductionDetails,
   ProductionTaskRow,
 } from "@/integrations/supabase/types";
 import { appFileLink, FILE_LINK_SECONDS } from "@/lib/app-file-link";
+import { addToCalendarLink, calendarShift } from "@/lib/shift-calendar";
 import { hasAccess } from "@/lib/os/access";
 import { inquiryHoldDates } from "@/lib/os/inquiry-holds";
 import {
@@ -36,8 +38,15 @@ import {
   type ProductionFileView,
   type ProductionPerson,
   type ProductionView,
+  type StudioSchedule,
   rateMap,
   hoursDueAt,
+  scheduleChanges,
+  sentShift,
+  shiftReminderDue,
+  shiftAddress,
+  studioToday,
+  detailChanges,
   personName,
   personStanding,
   unsharedPeople,
@@ -160,6 +169,13 @@ export async function addToCrew(db: Db, inquiryId: string, profileIds: string[])
     { onConflict: "inquiry_id,profile_id", ignoreDuplicates: true },
   );
   if (error) throw new Error(error.message);
+  // put back on before they heard they were taken off: as if nothing happened
+  const back = await db
+    .from("production_departures")
+    .delete()
+    .eq("inquiry_id", inquiryId)
+    .in("profile_id", profileIds);
+  if (back.error) console.error("a departure wasn't cleared:", back.error.message);
 }
 
 /** A new address for a renamed production, kept unique among the others. */
@@ -406,6 +422,9 @@ export async function loadProductionView(
     told: isAdmin
       ? (crewRows.data ?? []).filter((row) => row.notified_at).map((row) => row.profile_id)
       : [],
+    ...(isAdmin
+      ? await shareNews(admin, inquiryId, fresh.data ?? production)
+      : { detailsChanged: false, departures: [] }),
     visionUrl: await signed(admin, "documents", visionPath),
     proposals: await Promise.all(
       (proposals.data ?? [])
@@ -493,6 +512,83 @@ export type ProductionListing = {
  * Every booked job's production, for the studio's productions room. A booked job that hasn't had
  * its production opened yet gets one here, so nothing booked is missing from the list.
  */
+/**
+ * The studio's one production schedule: every booked job's production days and everyone's shifts
+ * on them, so the studio sees who's where across productions, and a clash before it's booked.
+ * Wrapped productions and shifts more than two months gone are left out.
+ */
+export async function studioSchedule(admin: Db): Promise<StudioSchedule> {
+  const booked = await admin
+    .from("inquiries")
+    .select("id, event_date, event_date_tbd, message, venue_id, venue_text")
+    .eq("status", "booked")
+    .eq("archived", false);
+  if (booked.error) throw new Error(booked.error.message);
+  const inquiries = booked.data ?? [];
+  const ids = inquiries.map((row) => row.id);
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+  const [productions, days, shifts, venues, profiles] = await Promise.all([
+    ids.length
+      ? admin
+          .from("productions")
+          .select("inquiry_id, project_name, slug, has_team")
+          .in("inquiry_id", ids)
+      : Promise.resolve({ data: [], error: null }),
+    ids.length
+      ? admin.from("production_days").select("inquiry_id, day, hours").in("inquiry_id", ids)
+      : Promise.resolve({ data: [], error: null }),
+    ids.length
+      ? admin
+          .from("production_shifts")
+          .select("id, inquiry_id, profile_id, day, starts, ends, role, location")
+          .in("inquiry_id", ids)
+          .gte("day", since)
+          .order("day")
+          .order("starts")
+      : Promise.resolve({ data: [], error: null }),
+    admin.from("venues").select("id, name"),
+    admin.from("profiles").select("id, full_name, added_name, email, active").order("full_name"),
+  ]);
+  for (const result of [productions, days, shifts, profiles]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+  const venueName = new Map((venues.data ?? []).map((row) => [row.id, row.name]));
+  const running = (productions.data ?? []).flatMap((production) => {
+    const inquiry = inquiries.find((row) => row.id === production.inquiry_id);
+    if (!inquiry) return [];
+    const dayRows = (days.data ?? [])
+      .filter((row) => row.inquiry_id === production.inquiry_id)
+      .map((row) => ({ day: row.day, hours: row.hours ?? "" }))
+      .sort((a, b) => a.day.localeCompare(b.day));
+    const status = productionPhase(productionSchedule(dayRows, inquiryHoldDates(inquiry)));
+    if (status === "wrapped") return [];
+    return [
+      {
+        inquiry_id: production.inquiry_id,
+        project_name: production.project_name,
+        path: `/production/${production.slug}`,
+        status,
+        venue:
+          (inquiry.venue_id ? venueName.get(inquiry.venue_id) : null) ??
+          inquiry.venue_text?.split(",")[0]?.trim() ??
+          "",
+        has_team: production.has_team !== false,
+        days: dayRows,
+      },
+    ];
+  });
+  const open = new Set(running.map((row) => row.inquiry_id));
+  return {
+    productions: running,
+    shifts: (shifts.data ?? []).filter((row) => open.has(row.inquiry_id)),
+    people: (profiles.data ?? []).map((row) => ({
+      id: row.id,
+      name: personName(row),
+      active: row.active,
+    })),
+  };
+}
+
 export async function allProductions(admin: Db): Promise<ProductionListing[]> {
   const booked = await admin
     .from("inquiries")
@@ -658,6 +754,7 @@ export async function memberProductions(admin: Db, profileId: string) {
           (inquiry?.venue_id ? venueAddress.get(inquiry.venue_id) : null) ??
           inquiry?.venue_text?.trim() ??
           "",
+        studio_address: production.studio_address ?? "",
         open: teamCanOpen(status),
         days: dayRows.map((row) => row.day).sort(),
         people: (everyone.data ?? [])
@@ -838,7 +935,8 @@ async function markLetterSent(
 
 /**
  * Share a production with the team, everyone at once, when the studio is done editing. Members
- * already in the studio see it on their today and their bell; nothing is emailed. Someone added but
+ * already in the studio see it on their today and their bell, and get their schedule by email, with
+ * what's new or changed marked. Someone added but
  * not in the studio yet gets the one email the team ever gets: their invitation, with a link to
  * create their account. Their schedule waits for them inside. Until a production is first shared,
  * the team can't see it.
@@ -881,11 +979,64 @@ export async function shareProduction(
   const name = production.data.project_name;
   const path = `/production/${production.data.slug}`;
   const origin = appOrigin();
-  const { teamInviteHtml } = await import("@/lib/os/production-email");
+  const {
+    teamInviteHtml,
+    scheduleChangeHtml,
+    scheduleChangeSubject,
+    scheduleLetterHtml,
+    scheduleLetterSubject,
+    detailsHtml,
+    detailsSubject,
+    takenOffHtml,
+    takenOffSubject,
+  } = await import("@/lib/os/production-email");
+  // the event's details now, and as they were last shared: the crew hears what changed
+  const details = await currentDetails(admin, inquiryId);
+  const sentDetails = production.data.sent_details ?? null;
+  const detailLines =
+    production.data.shared_at && sentDetails ? detailChanges(sentDetails, details) : [];
+  // anyone taken off since they were told they were on it
+  const departures = await admin
+    .from("production_departures")
+    .select("profile_id, shifts")
+    .eq("inquiry_id", inquiryId);
+  const leaving = departures.error ? [] : (departures.data ?? []);
+  // what each person was last sent, read on its own so a share still goes out without it
+  const sentRows = await admin
+    .from("production_people")
+    .select("profile_id, sent_schedule")
+    .eq("inquiry_id", inquiryId);
+  const lastSent = new Map(
+    (sentRows.error ? [] : (sentRows.data ?? [])).map((row) => [
+      row.profile_id,
+      row.sent_schedule ?? null,
+    ]),
+  );
   const { sendStudioEmail } = await import("@/lib/os/email.server");
 
   let letters = 0;
   let invited = 0;
+  // schedules emailed to members already in the studio
+  let emailed = 0;
+  // each person's shifts as calendar events, for the "add these to your calendar" in their email
+  const calendarFor = (
+    list: Array<{ day: string; starts: string; ends: string; location: string }>,
+  ) => {
+    const events = list.flatMap((shift) => {
+      const event = calendarShift({
+        projectName: name,
+        shift,
+        address: shiftAddress(shift.location, {
+          studioAddress: details.studioAddress,
+          venue: details.venue,
+          venueAddress: details.venueAddress,
+        }),
+        url: `${origin}${path}`,
+      });
+      return event ? [event] : [];
+    });
+    return events.length ? addToCalendarLink(origin, events) : null;
+  };
   for (const person of profiles.data ?? []) {
     // someone turned off since they were scheduled hears nothing until they're turned back on
     if (!person.active) continue;
@@ -927,6 +1078,8 @@ export async function shareProduction(
           invitedBy: sharedBy.full_name,
           given: person.added_name || person.full_name || null,
           projectName: name,
+          shifts: theirShifts,
+          calendarUrl: calendarFor(theirShifts),
           origin,
         }),
       });
@@ -962,6 +1115,94 @@ export async function shareProduction(
             ].join(" · ") || "open it for the event, the vision, and the order.",
         href: path,
       });
+
+      // and their schedule by email. the first time: their shifts. after that: what changed since
+      // what they were last sent, the old crossed out beside the new. the one sharing doesn't write
+      // to themselves, and a letter that doesn't send never holds up the rest
+      if (person.id !== sharedBy.id) {
+        const crewRow = (crew.data ?? []).find((row) => row.profile_id === person.id);
+        const current = theirShifts.map(sentShift);
+        const given = person.full_name || person.added_name || null;
+        const url = `${origin}${path}`;
+        try {
+          let letter: { subject: string; html: string } | null = null;
+          if (!told) {
+            const first = {
+              projectName: name,
+              given,
+              sharedBy: sharedBy.full_name,
+              shifts: current,
+              calendarUrl: calendarFor(current),
+              url,
+              origin,
+            };
+            letter = { subject: scheduleLetterSubject(first), html: scheduleLetterHtml(first) };
+          } else {
+            const kept = lastSent.get(person.id) ?? null;
+            const lastHeard = crewRow?.notified_at ?? null;
+            // without what they were sent before, a changed shift is only marked as changed
+            const changes = kept
+              ? scheduleChanges(kept, current)
+              : theirShifts.map((shift) =>
+                  shift.notified_at
+                    ? { kind: "same" as const, now: sentShift(shift) }
+                    : lastHeard && shift.created_at > lastHeard
+                      ? { kind: "new" as const, now: sentShift(shift) }
+                      : { kind: "changed" as const, now: sentShift(shift) },
+                );
+            const takenOff =
+              !kept &&
+              Boolean(
+                crewRow?.changed_at &&
+                (!crewRow.notified_at || crewRow.changed_at > crewRow.notified_at),
+              );
+            const fresh = changes.some(
+              (change) => change.kind === "new" || change.kind === "changed",
+            );
+            const gone = changes.flatMap((change) =>
+              change.kind === "removed" ? [change.was] : [],
+            );
+            // someone whose only change is losing a shift hears which, plainly; someone whose
+            // shifts didn't change at all (a new task, say) hears on their bell, not by email
+            if (!fresh && gone.length) {
+              letter = {
+                subject: takenOffSubject(name),
+                html: takenOffHtml({
+                  projectName: name,
+                  given,
+                  sharedBy: sharedBy.full_name,
+                  shifts: gone,
+                  origin,
+                }),
+              };
+            } else if (takenOff || fresh) {
+              const update = {
+                projectName: name,
+                given,
+                sharedBy: sharedBy.full_name,
+                changes,
+                takenOff,
+                url,
+                origin,
+              };
+              letter = { subject: scheduleChangeSubject(update), html: scheduleChangeHtml(update) };
+            }
+          }
+          if (letter) {
+            const sent = await sendStudioEmail({
+              to: person.email,
+              subject: letter.subject,
+              eventType: "production_schedule",
+              referenceType: "production",
+              referenceId: inquiryId,
+              html: letter.html,
+            });
+            if (!sent.skipped) emailed += 1;
+          }
+        } catch (error) {
+          console.error(`schedule letter to ${person.id} didn't send:`, error);
+        }
+      }
     } else {
       await admin.from("profiles").update({ invited_at: at }).eq("id", person.id);
       invited += 1;
@@ -985,11 +1226,108 @@ export async function shareProduction(
             .in("task_id", [...theirTaskIds])
         : Promise.resolve(null),
     ]);
+    // what they were sent, kept for showing what changed next time; kept on its own so a share
+    // never fails over it
+    const keptSchedule = await admin
+      .from("production_people")
+      .update({ sent_schedule: theirShifts.map(sentShift) })
+      .eq("inquiry_id", inquiryId)
+      .eq("profile_id", person.id);
+    if (keptSchedule.error) {
+      console.error(`the schedule sent to ${person.id} wasn't kept:`, keptSchedule.error.message);
+    }
     letters += 1;
   }
 
+  // anyone taken off the production since they were told they were on it: a change to their
+  // schedule, like any other
+  if (leaving.length) {
+    const gone = await admin
+      .from("profiles")
+      .select("id, email, full_name, added_name, active")
+      .in(
+        "id",
+        leaving.map((row) => row.profile_id),
+      );
+    for (const row of leaving) {
+      const person = (gone.data ?? []).find((item) => item.id === row.profile_id);
+      if (person?.active && person.email && person.id !== sharedBy.id) {
+        try {
+          const update = {
+            projectName: name,
+            given: person.full_name || person.added_name || null,
+            sharedBy: sharedBy.full_name,
+            changes: (row.shifts ?? []).map((shift) => ({ kind: "removed" as const, was: shift })),
+            url: `${origin}${path}`,
+            origin,
+          };
+          const sent = await sendStudioEmail({
+            to: person.email,
+            subject: scheduleChangeSubject(update),
+            eventType: "production_schedule",
+            referenceType: "production",
+            referenceId: inquiryId,
+            html: scheduleChangeHtml(update),
+          });
+          if (!sent.skipped) emailed += 1;
+        } catch (error) {
+          console.error(`the note to ${row.profile_id} didn't send:`, error);
+        }
+      }
+      await admin
+        .from("production_departures")
+        .delete()
+        .eq("inquiry_id", inquiryId)
+        .eq("profile_id", row.profile_id);
+    }
+  }
+
+  // the event itself changed: everyone who'd already been told hears only what changed
+  if (detailLines.length) {
+    const toldIds = (crew.data ?? [])
+      .filter((row) => row.notified_at && row.profile_id !== sharedBy.id)
+      .map((row) => row.profile_id);
+    const crewPeople = toldIds.length
+      ? await admin
+          .from("profiles")
+          .select("id, email, full_name, added_name, active")
+          .in("id", toldIds)
+      : { data: [] };
+    for (const person of crewPeople.data ?? []) {
+      if (!person.active || !person.email) continue;
+      try {
+        const sent = await sendStudioEmail({
+          to: person.email,
+          subject: detailsSubject(name),
+          eventType: "production_details",
+          referenceType: "production",
+          referenceId: inquiryId,
+          html: detailsHtml({
+            projectName: name,
+            given: person.full_name || person.added_name || null,
+            sharedBy: sharedBy.full_name,
+            lines: detailLines,
+            url: `${origin}${path}`,
+            origin,
+          }),
+        });
+        if (!sent.skipped) emailed += 1;
+      } catch (error) {
+        console.error(`the details to ${person.id} didn't send:`, error);
+      }
+    }
+  }
+
   await admin.from("productions").update({ shared_at: at }).eq("inquiry_id", inquiryId);
-  return { letters, invited, shared_at: at };
+  // the details as shared, to tell the crew only what changes next time; kept on its own so a
+  // share never fails over it
+  const keptDetails = await admin
+    .from("productions")
+    .update({ sent_details: details })
+    .eq("inquiry_id", inquiryId);
+  if (keptDetails.error)
+    console.error("the shared details weren't kept:", keptDetails.error.message);
+  return { letters, invited, emailed, shared_at: at };
 }
 
 /**
@@ -1098,4 +1436,217 @@ export async function sendHoursSummary(admin: Db, inquiryId: string, to: string 
   });
   if (sent.skipped) throw new Error("the email didn't go out. check gmail in settings.");
   return { hours: summary.hours, pay_cents: summary.pay_cents };
+}
+
+/** the event's details as the crew is told them: venue, studio address, dress code, the days */
+export async function currentDetails(admin: Db, inquiryId: string): Promise<ProductionDetails> {
+  const [production, inquiry, days] = await Promise.all([
+    admin
+      .from("productions")
+      .select("studio_address, dress_code")
+      .eq("inquiry_id", inquiryId)
+      .maybeSingle(),
+    admin.from("inquiries").select("venue_id, venue_text").eq("id", inquiryId).maybeSingle(),
+    admin.from("production_days").select("day, hours").eq("inquiry_id", inquiryId).order("day"),
+  ]);
+  const venueText = inquiry.data?.venue_text?.trim() ?? "";
+  const venue = inquiry.data?.venue_id
+    ? await admin
+        .from("venues")
+        .select("name, address")
+        .eq("id", inquiry.data.venue_id)
+        .maybeSingle()
+    : { data: null };
+  return {
+    venue: venue.data?.name ?? venueText.split(",")[0]?.trim() ?? "",
+    venueAddress: venue.data?.address ?? venueText,
+    studioAddress: production.data?.studio_address ?? "",
+    dressCode: production.data?.dress_code ?? "",
+    days: (days.data ?? []).map((row) => ({ day: row.day, hours: row.hours ?? "" })),
+  };
+}
+
+/** someone's shifts on a production that they've been sent, as kept for their letters */
+async function sharedShifts(admin: Db, inquiryId: string, profileId: string) {
+  const { data } = await admin
+    .from("production_shifts")
+    .select("id, day, starts, ends, location")
+    .eq("inquiry_id", inquiryId)
+    .eq("profile_id", profileId)
+    .not("notified_at", "is", null)
+    .order("day")
+    .order("starts");
+  return (data ?? []).map(sentShift);
+}
+
+/**
+ * Someone is being taken off a production. If they'd already been told they were on it, they're
+ * noted, with the shifts they'd been sent, to hear on the next share. A note that can't be kept
+ * never stops them being taken off.
+ */
+export async function noteDeparture(admin: Db, inquiryId: string, profileId: string) {
+  const crew = await admin
+    .from("production_people")
+    .select("notified_at")
+    .eq("inquiry_id", inquiryId)
+    .eq("profile_id", profileId)
+    .maybeSingle();
+  if (!crew.data?.notified_at) return;
+  const kept = await admin
+    .from("production_people")
+    .select("sent_schedule")
+    .eq("inquiry_id", inquiryId)
+    .eq("profile_id", profileId)
+    .maybeSingle();
+  const shifts =
+    (!kept.error && kept.data?.sent_schedule) || (await sharedShifts(admin, inquiryId, profileId));
+  const noted = await admin
+    .from("production_departures")
+    .upsert({ inquiry_id: inquiryId, profile_id: profileId, shifts });
+  if (noted.error) console.error("a departure wasn't noted:", noted.error.message);
+}
+
+/**
+ * Every sweep: 24 hours before each shift on a shared production, the person on it is reminded:
+ * their first shift there or their next, when and where, the address, and what to wear. Each
+ * shift is claimed before it sends, so it goes once; if it moves, it's reminded again.
+ */
+export async function sendShiftReminders(admin: Db, now = Date.now()) {
+  const productions = await admin
+    .from("productions")
+    .select("inquiry_id, project_name, slug, studio_address, dress_code, has_team")
+    .not("shared_at", "is", null)
+    .limit(200);
+  const open = (productions.data ?? []).filter((row) => row.has_team !== false);
+  if (!open.length) return { sent: 0 };
+  const ids = open.map((row) => row.inquiry_id);
+  const [booked, shifts] = await Promise.all([
+    admin
+      .from("inquiries")
+      .select("id, venue_id, venue_text")
+      .in("id", ids)
+      .eq("status", "booked")
+      .eq("archived", false),
+    // only shifts the person has been sent
+    admin
+      .from("production_shifts")
+      .select("id, inquiry_id, profile_id, day, starts, ends, location, reminded_for")
+      .in("inquiry_id", ids)
+      .not("notified_at", "is", null),
+  ]);
+  // a studio without the reminder column yet reminds no one, rather than everyone every sweep
+  if (shifts.error) return { sent: 0 };
+  const inquiries = new Map((booked.data ?? []).map((row) => [row.id, row]));
+  const all = (shifts.data ?? []).filter((shift) => inquiries.has(shift.inquiry_id));
+  const due = all.flatMap((shift) => {
+    const reminder = shiftReminderDue(shift, now);
+    return reminder && reminder.key !== shift.reminded_for ? [{ shift, key: reminder.key }] : [];
+  });
+  if (!due.length) return { sent: 0 };
+
+  const people = await admin
+    .from("profiles")
+    .select("id, email, full_name, added_name, active")
+    .in("id", [...new Set(due.map((row) => row.shift.profile_id))]);
+  const venueIds = [
+    ...new Set([...inquiries.values()].flatMap((row) => (row.venue_id ? [row.venue_id] : []))),
+  ];
+  const venues = venueIds.length
+    ? await admin.from("venues").select("id, name, address").in("id", venueIds)
+    : { data: [] as Array<{ id: string; name: string; address: string | null }> };
+  const { reminderHtml, reminderSubject } = await import("@/lib/os/production-email");
+  const { sendStudioEmail } = await import("@/lib/os/email.server");
+  const origin = appOrigin();
+  const today = studioToday(new Date(now));
+
+  let sent = 0;
+  for (const { shift, key } of due) {
+    const person = (people.data ?? []).find((item) => item.id === shift.profile_id);
+    const production = open.find((item) => item.inquiry_id === shift.inquiry_id)!;
+    if (!person?.active || !person.email) continue;
+    // claimed first, so two sweeps never both send it
+    const claim = shift.reminded_for
+      ? admin
+          .from("production_shifts")
+          .update({ reminded_for: key })
+          .eq("id", shift.id)
+          .eq("reminded_for", shift.reminded_for)
+      : admin
+          .from("production_shifts")
+          .update({ reminded_for: key })
+          .eq("id", shift.id)
+          .is("reminded_for", null);
+    const claimed = await claim.select("id");
+    if (claimed.error || !claimed.data?.length) continue;
+
+    // their first shift on this production, or one after it
+    const theirs = all
+      .filter(
+        (item) => item.inquiry_id === shift.inquiry_id && item.profile_id === shift.profile_id,
+      )
+      .sort((a, b) => `${a.day}${a.starts}`.localeCompare(`${b.day}${b.starts}`));
+    const first = theirs[0]?.id === shift.id;
+    const when = shift.day === today ? ("today" as const) : ("tomorrow" as const);
+
+    // where they're going: the studio's address, the venue's, or nothing for a place written in
+    const inquiry = inquiries.get(shift.inquiry_id);
+    const venue = (venues.data ?? []).find((item) => item.id === inquiry?.venue_id);
+    const address = shiftAddress(shift.location, {
+      studioAddress: production.studio_address,
+      venue: venue?.name ?? inquiry?.venue_text?.split(",")[0]?.trim() ?? "",
+      venueAddress: venue?.address ?? inquiry?.venue_text ?? null,
+    });
+    try {
+      const result = await sendStudioEmail({
+        to: person.email,
+        subject: reminderSubject(production.project_name, when),
+        eventType: "production_reminder",
+        referenceType: "production",
+        referenceId: shift.inquiry_id,
+        html: reminderHtml({
+          projectName: production.project_name,
+          given: person.full_name || person.added_name || null,
+          shift,
+          first,
+          when,
+          address,
+          dressCode: production.dress_code,
+          url: `${origin}/production/${production.slug}`,
+          origin,
+        }),
+      });
+      if (result.skipped) throw new Error("gmail isn't connected");
+      sent += 1;
+    } catch (error) {
+      // let it go, so the next sweep tries again
+      await admin
+        .from("production_shifts")
+        .update({ reminded_for: shift.reminded_for ?? null })
+        .eq("id", shift.id);
+      console.error(`the reminder for shift ${shift.id} didn't send:`, error);
+    }
+  }
+  return { sent };
+}
+
+/** what the next share would tell the crew beyond their own shifts: the details, and departures */
+async function shareNews(
+  admin: Db,
+  inquiryId: string,
+  production: { shared_at: string | null; sent_details?: ProductionDetails | null },
+) {
+  const departures = await admin
+    .from("production_departures")
+    .select("profile_id")
+    .eq("inquiry_id", inquiryId);
+  const sent = production.sent_details ?? null;
+  const detailsChanged = Boolean(
+    production.shared_at &&
+    sent &&
+    detailChanges(sent, await currentDetails(admin, inquiryId)).length,
+  );
+  return {
+    detailsChanged,
+    departures: departures.error ? [] : (departures.data ?? []).map((row) => row.profile_id),
+  };
 }

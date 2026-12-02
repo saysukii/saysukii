@@ -50,12 +50,14 @@ import { formatDateNumeric, formatMoneyExact } from "@/lib/money";
 import { PREVIEW_ARRIVALS_KEY } from "@/lib/preview-arrivals";
 import { fentyDemoProposal, onPreviewProposalsChange } from "@/lib/preview-proposals";
 import {
+  applyNoticeStates,
   dismissNotice,
   hasNotice,
   markNoticeToasted,
   markNoticesRead,
   pushNotice,
   readNotices,
+  setNoticeSink,
   STUDIO_NOTICE_EVENT,
   type StudioNotice,
 } from "@/lib/studio-notices";
@@ -157,6 +159,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const mainRef = usePageRise();
   const { user, profile, devPreview } = useStudioSession();
   const allNotices = useStudioNotices();
+  // the bell's state from every device this person uses; toasts wait for it
+  const noticesReady = useNoticeSync(profile.id, devPreview);
   // a member sees only their own notices, about the productions they're on; the studio sees its own
   const notices = useMemo(
     () =>
@@ -172,7 +176,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
   const productionApi = useProductionApi();
   // once a member has opened the bell, their notices are read everywhere they sign in
-  const noticeModal = useNoticeModal(notices, (ids) => {
+  const noticeModal = useNoticeModal(notices, noticesReady, (ids) => {
     const fromServer = ids
       .filter((id) => id.startsWith("member-"))
       .map((id) => id.slice("member-".length));
@@ -626,7 +630,64 @@ function useStudioNotices() {
   return notices;
 }
 
-function useNoticeModal(notices: StudioNotice[], onRead?: (ids: string[]) => void) {
+/**
+ * The bell's state on every device: what was toasted, read, or cleared anywhere is fetched when the
+ * studio opens (and each minute, and on coming back to the tab), and what's done here is sent. Ready
+ * once the first look is back, so nothing pops up that was already dealt with elsewhere.
+ */
+function useNoticeSync(profileId: string, devPreview: boolean) {
+  const [ready, setReady] = useState(devPreview);
+  useEffect(() => {
+    if (devPreview) return;
+    setNoticeSink((ids, mark) => {
+      const at = new Date().toISOString();
+      const rows = ids.map((notice_id) => ({
+        profile_id: profileId,
+        notice_id,
+        updated_at: at,
+        ...(mark === "toasted"
+          ? { toasted_at: at }
+          : mark === "read"
+            ? { read_at: at, toasted_at: at }
+            : { cleared_at: at }),
+      }));
+      void supabase
+        .from("notice_states")
+        .upsert(rows, { onConflict: "profile_id,notice_id" })
+        .then(({ error }) => {
+          if (error) console.warn("the bell's state didn't save:", error.message);
+        });
+    });
+    let stop = false;
+    async function look() {
+      const { data, error } = await supabase
+        .from("notice_states")
+        .select("notice_id, toasted_at, read_at, cleared_at")
+        .eq("profile_id", profileId)
+        .order("updated_at", { ascending: false })
+        .limit(400);
+      if (stop) return;
+      if (!error && data) applyNoticeStates(data);
+      // without it (a studio before the notice states), the bell works as it always has
+      setReady(true);
+    }
+    void look();
+    const timer = window.setInterval(() => void look(), 60_000);
+    const onReturn = () => {
+      if (document.visibilityState === "visible") void look();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      stop = true;
+      setNoticeSink(null);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [profileId, devPreview]);
+  return ready;
+}
+
+function useNoticeModal(notices: StudioNotice[], ready: boolean, onRead?: (ids: string[]) => void) {
   const [open, setOpen] = useState(false);
   const surfaced = useRef(new Set<string>());
   const opened = useRef(false);
@@ -634,6 +695,8 @@ function useNoticeModal(notices: StudioNotice[], onRead?: (ids: string[]) => voi
   const unread = notices.some((notice) => !notice.read);
 
   useEffect(() => {
+    // nothing pops up until the bell knows what was already seen on the person's other devices
+    if (!ready) return;
     const fresh = notices.filter((notice) => !notice.read && !surfaced.current.has(notice.id));
     if (fresh.length === 0) return;
     let openBook = false;
@@ -680,7 +743,7 @@ function useNoticeModal(notices: StudioNotice[], onRead?: (ids: string[]) => voi
       if (!notice.href) openBook = true;
     }
     if (openBook) setOpen(true);
-  }, [notices, router]);
+  }, [notices, router, ready]);
 
   function show() {
     setOpen(true);

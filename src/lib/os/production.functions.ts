@@ -417,6 +417,11 @@ export const removeProductionPerson = createServerFn({ method: "POST" })
   .middleware([requireAccess("productions")])
   .validator((input: unknown) => z.object({ inquiry_id: id, profile_id: id }).parse(input))
   .handler(async ({ data, context }) => {
+    // someone who'd been told they were on it hears they're off, on the next share
+    const { supabaseAdmin, noteDeparture } = await server();
+    await noteDeparture(supabaseAdmin, data.inquiry_id, data.profile_id).catch((error: unknown) =>
+      console.error("a departure wasn't noted:", error),
+    );
     const tasks = await context.supabase
       .from("production_tasks")
       .select("id")
@@ -673,6 +678,14 @@ export const listProductions = createServerFn({ method: "GET" })
   .handler(async () => {
     const { supabaseAdmin, allProductions } = await server();
     return { productions: await allProductions(supabaseAdmin) };
+  });
+
+/** The studio's one production schedule: who's where, across every production still running. */
+export const listStudioSchedule = createServerFn({ method: "GET" })
+  .middleware([requireAccess("productions")])
+  .handler(async () => {
+    const { supabaseAdmin, studioSchedule } = await server();
+    return studioSchedule(supabaseAdmin);
   });
 
 /** A member's today: the productions they're on, soonest first, and their tasks there. */
