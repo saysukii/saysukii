@@ -338,7 +338,7 @@ export const listFreshArrivals = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const inquiryResult = await context.supabase
       .from("inquiries")
-      .select("id, client_id")
+      .select("id, client_id, received_at")
       .eq("archived", false)
       .eq("origin", "form")
       .eq("status", "new")
@@ -357,7 +357,12 @@ export const listFreshArrivals = createServerFn({ method: "GET" })
       );
     if (clientResult.error) throw new Error(clientResult.error.message);
     const names = new Map((clientResult.data ?? []).map((row) => [row.id, row.name]));
-    return rows.map((row) => ({ id: row.id, name: names.get(row.client_id) ?? "someone" }));
+    // when each arrived, so the studio pops up only what's new since it opened
+    return rows.map((row) => ({
+      id: row.id,
+      name: names.get(row.client_id) ?? "someone",
+      at: row.received_at,
+    }));
   });
 
 export const createAdminInquiry = createServerFn({ method: "POST" })

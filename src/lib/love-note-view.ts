@@ -41,12 +41,19 @@ export function inLoveNoteView(note: LoveNote, view: LoveNoteView) {
 }
 
 /** What the bell says when a note comes in. */
-export function loveNoteNotice(row: { id: string; name: string; hasRecording: boolean }) {
+export function loveNoteNotice(row: {
+  id: string;
+  name: string;
+  hasRecording: boolean;
+  /** when it was left, so the bell pops up only what's new since the studio opened */
+  at?: string | null;
+}) {
   return {
     id: `love-note-${row.id}`,
     title: `${row.name} left a love note`,
     body: row.hasRecording ? "with a voice note." : "it's in your love notes.",
     href: "/love-notes",
+    ...(row.at ? { happenedAt: row.at } : {}),
   };
 }
 

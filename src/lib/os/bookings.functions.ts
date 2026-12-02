@@ -111,7 +111,7 @@ export const listFreshBookings = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await context.supabase
       .from("appointments")
-      .select("id, guest_name, starts_at")
+      .select("id, guest_name, starts_at, created_at")
       .gte("created_at", since)
       .order("created_at", { ascending: false })
       .limit(8);
@@ -208,7 +208,7 @@ export const listFreshMeetingSummaries = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await context.supabase
       .from("meetings")
-      .select("id, title")
+      .select("id, title, created_at")
       .not("calendar_event_id", "is", null)
       .gte("created_at", since)
       .order("created_at", { ascending: false })

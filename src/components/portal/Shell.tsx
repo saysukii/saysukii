@@ -35,6 +35,7 @@ import {
 import { Wordmark } from "./bits";
 import { celebrateBooking } from "@/components/portal/BookingCelebration";
 import { HowWeFlowGate } from "@/components/portal/HowWeFlow";
+import { WhatsNew } from "@/components/portal/WhatsNew";
 import { BloomPass, loginBloomArmed } from "@/components/portal/StudioLoader";
 import { markPerson, PersonName } from "@/components/studio/PersonName";
 import { firstName } from "@/lib/os/connect-letter";
@@ -55,6 +56,7 @@ import {
   hasNotice,
   markNoticeToasted,
   markNoticesRead,
+  noticeIsFresh,
   pushNotice,
   readNotices,
   setNoticeSink,
@@ -230,6 +232,7 @@ export function Shell({ children }: { children: ReactNode }) {
             title: notice.title,
             body: notice.body,
             ...(notice.href ? { href: notice.href } : {}),
+            happenedAt: notice.created_at,
           });
         }
       } catch {
@@ -293,14 +296,15 @@ export function Shell({ children }: { children: ReactNode }) {
             title: `${who} wrote in`,
             body: "a new inquiry is in the book.",
             href: `/pipeline/${recordSlug(row.name)}`,
+            happenedAt: row.at,
           });
         }
         const paid = await payments();
         if (stop) return;
         for (const row of paid) {
           const id = `payment-${row.id}`;
-          // a new booking gets the glitter; the bell keeps the note
-          const celebrate = row.first && !hasNotice(id);
+          // a new booking gets the glitter as it happens; one paid while away waits in the bell
+          const celebrate = row.first && !hasNotice(id) && noticeIsFresh({ happenedAt: row.at });
           pushNotice({
             id,
             title: row.first
@@ -309,6 +313,7 @@ export function Shell({ children }: { children: ReactNode }) {
             body: row.inFull ? "paid in full." : "the deposit is in.",
             href: row.inquiryId ? `/pipeline/${row.inquiryId}` : "/pipeline",
             toasted: celebrate,
+            happenedAt: row.at,
           });
           if (celebrate) {
             celebrateBooking("rain", {
@@ -332,6 +337,7 @@ export function Shell({ children }: { children: ReactNode }) {
             title: `${firstName(row.guest_name)} booked a call`,
             body: bookedWhen(row.starts_at),
             href: "/calendar",
+            happenedAt: row.created_at,
           });
         }
       } catch {
@@ -369,6 +375,7 @@ export function Shell({ children }: { children: ReactNode }) {
             title: "a call summary is ready",
             body: `${row.title}. open the schedule to read it.`,
             href: "/calendar",
+            happenedAt: row.created_at,
           });
         }
       } catch {
@@ -571,6 +578,8 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
       {/* the first time in, and whenever it changes: how we flow, agreed before anything else */}
       <HowWeFlowGate />
+      {/* what's new, once, for the admins */}
+      <WhatsNew />
       <NoticeModal
         open={noticeModal.open}
         notices={noticeModal.notices}
@@ -702,6 +711,11 @@ function useNoticeModal(notices: StudioNotice[], ready: boolean, onRead?: (ids: 
     let openBook = false;
     for (const notice of fresh) {
       surfaced.current.add(notice.id);
+      // something from before the studio was opened waits in the bell, without a pop-up
+      if (!notice.toasted && !noticeIsFresh(notice)) {
+        markNoticeToasted(notice.id);
+        continue;
+      }
       if (!notice.toasted) {
         const href = notice.href;
         // a production's changes: a quiet "view them", not a button

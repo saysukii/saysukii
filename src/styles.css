@@ -26492,3 +26492,86 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* what's new, for the admins: one new thing at a time */
+.studio-whats-new {
+  display: grid;
+  gap: 12px;
+  max-width: 30rem;
+  padding: 18px 22px 18px;
+}
+
+.studio-whats-new-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.studio-whats-new-head .studio-kicker {
+  margin: 0;
+  font-size: 12px;
+}
+
+.studio-whats-new-title {
+  margin: 0;
+  color: #24221f;
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.studio-whats-new-body {
+  margin: 0;
+  color: rgba(36, 34, 31, 0.68);
+  font-size: 14px;
+  font-weight: 300;
+  line-height: 1.55;
+}
+
+.studio-whats-new-show {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ff4d94;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.studio-whats-new-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.studio-whats-new-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.studio-whats-new-dots button {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #ffdbdb;
+  cursor: pointer;
+}
+
+.studio-whats-new-dots button.is-on {
+  width: 18px;
+  background: #ff4d94;
+}
+
+.studio-whats-new-go {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

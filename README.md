@@ -47,7 +47,7 @@ The first thing Sukii sees each morning.
 - **A calendar** of the month, with marks on the busy days.
 - **A detail card** for whatever you select: the summary of what's happening, the next step, the date, the place, and the budget.
 - **Add an inquiry** for someone who wrote by DM, text, or a call, using the same questions as the public form.
-- **The bell** shows new arrivals and anything that didn't go through, like an email that failed to send. What's cleared, read, or already popped up is kept for each person, so it's the same on every device they sign in on.
+- **The bell** shows new arrivals and anything that didn't go through, like an email that failed to send. What's cleared, read, or already popped up is kept for each person, so it's the same on every device they sign in on. Only what happens while the studio is open pops up as a toast; anything from while you were away waits in the bell, unread. When new things ship, each admin is walked through them once, card by card, the next time they open the studio (they're listed in `src/lib/whats-new.ts`; add a release at the top of `WHATS_NEW` to walk the admins through it).
 
 ### Inquiries (`/pipeline`)
 

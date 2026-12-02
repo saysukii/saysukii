@@ -66,7 +66,7 @@ export const listFreshLoveNotes = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await context.supabase
       .from("love_notes")
-      .select("id, from_name, audio_path")
+      .select("id, from_name, audio_path, created_at")
       .eq("status", "received")
       .gte("created_at", since)
       .order("created_at", { ascending: false })
@@ -76,6 +76,7 @@ export const listFreshLoveNotes = createServerFn({ method: "GET" })
       id: row.id,
       name: row.from_name,
       hasRecording: !!row.audio_path,
+      at: row.created_at,
     }));
   });
 

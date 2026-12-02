@@ -625,6 +625,7 @@ export const listFreshPayments = createServerFn({ method: "GET" })
         inFull: proposal ? paidSoFarCents >= proposal.total_cents : false,
         amountCents: row.amount_cents,
         eventDate: proposal?.event_date ?? null,
+        at: row.paid_at,
       };
     });
   });

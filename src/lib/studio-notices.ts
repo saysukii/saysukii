@@ -3,6 +3,8 @@ export type StudioNotice = {
   title: string;
   body: string;
   createdAt: string;
+  /** when the thing itself happened (an inquiry arrived, a payment landed), when it's known */
+  happenedAt?: string;
   read: boolean;
   toasted: boolean;
   href?: string;
@@ -124,6 +126,8 @@ export function pushNotice(input: {
   toasted?: boolean;
   /** a member's own notice, shown only when they're the one signed in */
   forId?: string;
+  /** when the thing itself happened, so the bell pops up only what's new since the studio opened */
+  happenedAt?: string | null;
 }) {
   const current = read();
   // one already here, or one cleared from the bell, isn't shown again
@@ -143,6 +147,7 @@ export function pushNotice(input: {
     toasted: (input.toasted ?? false) || Boolean(state?.toasted_at || state?.read_at),
     ...(input.href ? { href: input.href } : {}),
     ...(input.forId ? { forId: input.forId } : {}),
+    ...(input.happenedAt ? { happenedAt: input.happenedAt } : {}),
   };
   write([notice, ...current]);
   return notice;
@@ -168,3 +173,23 @@ export function markNoticesRead() {
 }
 
 export const STUDIO_NOTICE_EVENT = EVENT;
+
+/** when this visit to the studio began */
+const OPENED_AT = Date.now();
+/** a notice for something this long before the studio was opened still counts as just now */
+const JUST_NOW_MS = 2 * 60_000;
+
+/**
+ * Whether a notice should pop up: only for what happens while the studio is open (or a moment
+ * before). What happened while no one was looking waits in the bell, unread, without a toast, so
+ * signing in isn't a pile of pop-ups for things that are hours old.
+ */
+export function noticeIsFresh(notice: {
+  happenedAt?: string | null | undefined;
+  createdAt?: string | undefined;
+}) {
+  const when = notice.happenedAt ?? notice.createdAt;
+  if (!when) return true;
+  const at = Date.parse(when);
+  return Number.isNaN(at) || at >= OPENED_AT - JUST_NOW_MS;
+}
