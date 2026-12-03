@@ -85,6 +85,8 @@ export function icsFile(events: CalendarShift[], now = new Date(), name?: string
     ...(name
       ? [
           `X-WR-CALNAME:${icsText(name)}`,
+          // the studio's soft pink, as apple calendar first shows it; google picks its own
+          "X-APPLE-CALENDAR-COLOR:#F3B0CD",
           "X-WR-TIMEZONE:America/New_York",
           "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
           "X-PUBLISHED-TTL:PT1H",

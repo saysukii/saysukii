@@ -352,8 +352,7 @@ export function WhatsNew() {
               <p className="studio-tour-kicker">new in the studio · {release.when}</p>
               <h2 id="studio-whats-new-title">a few new things</h2>
               <p className="studio-tour-body">
-                {total} new things in the studio, mostly around productions and the gang. a quick
-                look around, page by page.
+                {total} new things, mostly around productions. a quick look around.
               </p>
             </>
           ) : (

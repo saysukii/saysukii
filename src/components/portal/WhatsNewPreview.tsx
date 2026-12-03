@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { CalendarPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { firstName, nudgeWords, shiftAddress, type ProductionView } from "@/lib/os/production";
@@ -31,7 +32,25 @@ export function WhatsNewPreview({
   production: string | null;
 }) {
   const view = useTourProduction(production);
+  if (kind === "calendar-subscribe") return <CalendarSubscribeLook />;
   return kind === "reminder-email" ? <ReminderEmail view={view} /> : <ShareNudge view={view} />;
+}
+
+/** what the gang sees when they tap "add to calendar" on their schedule, as a small picture */
+function CalendarSubscribeLook() {
+  return (
+    <div className="studio-whats-new-cal" aria-label="the gang's add to calendar">
+      <span className="studio-cal-subscribe-mark" aria-hidden="true">
+        <CalendarPlus strokeWidth={1.5} />
+      </span>
+      <p className="studio-whats-new-cal-title">your shifts, on your calendar</p>
+      <p className="studio-whats-new-cal-body">
+        this adds a calendar called <b>say sukii</b>. it&apos;s a subscription, so it keeps itself
+        up to date.
+      </p>
+      <span className="studio-whats-new-cal-go">subscribe</span>
+    </div>
+  );
 }
 
 /** the reminder for the production's first shift, as its person gets it the day before */

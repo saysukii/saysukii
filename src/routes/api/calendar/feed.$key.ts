@@ -39,5 +39,5 @@ export const Route = createFileRoute("/api/calendar/feed/$key")({
 
 async function memberCalendarEmpty() {
   const { icsFile } = await import("@/lib/shift-calendar");
-  return icsFile([], new Date(), "say sukii shifts");
+  return icsFile([], new Date(), "say sukii");
 }

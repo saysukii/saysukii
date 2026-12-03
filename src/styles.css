@@ -26305,6 +26305,30 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   font-weight: 300;
 }
 
+/* on a phone, only the image: no card, no arrows, no count. a swipe steps, a tap closes */
+@media (max-width: 640px) {
+  .studio-image-viewer {
+    width: calc(calc(100vw / var(--studio-vz, 1)) - 24px);
+    max-width: none;
+    padding: 0;
+    background: transparent !important;
+    box-shadow: none;
+  }
+
+  .studio-image-viewer img {
+    width: 100%;
+    max-height: calc(calc(100vh / var(--studio-vz, 1)) - 48px);
+    border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(36, 34, 31, 0.28);
+  }
+
+  .studio-image-viewer-close,
+  .studio-image-viewer-step,
+  .studio-image-viewer-count {
+    display: none;
+  }
+}
+
 /* the share dialog: when the event's details changed, a line that everyone hears */
 .studio-share-details {
   margin: 4px 0 0;
@@ -26541,4 +26565,151 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
 
 .studio-whats-new-toast .studio-toast-action {
   margin-top: 2px;
+}
+
+/* before shifts go on their calendar: what the subscription is, and how it keeps up */
+.studio-task-modal.studio-cal-subscribe {
+  display: grid;
+  gap: 12px;
+  width: min(30rem, calc(calc(100vw / var(--studio-vz, 1)) - 32px));
+  max-width: 30rem;
+  padding: 18px 22px 20px;
+}
+
+.studio-cal-subscribe .studio-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.studio-cal-subscribe-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 12px;
+  background: #ffdbdb;
+  color: #ff4d94;
+}
+
+.studio-cal-subscribe-mark svg {
+  width: 17px;
+  height: 17px;
+}
+
+.studio-cal-subscribe-title {
+  margin: 0;
+  color: #24221f;
+  font-size: 20px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-transform: lowercase;
+}
+
+.studio-cal-subscribe-lede {
+  margin: 0;
+  color: rgba(36, 34, 31, 0.72);
+  font-size: 14px;
+  font-weight: 300;
+  line-height: 1.55;
+  text-transform: lowercase;
+}
+
+.studio-cal-subscribe-lede b {
+  color: #ff4d94;
+  font-weight: 400;
+}
+
+.studio-cal-subscribe-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, #f3b0cd 16%, #fff);
+  color: rgba(36, 34, 31, 0.68);
+  font-size: 13px;
+  font-weight: 300;
+  line-height: 1.5;
+  list-style: none;
+  text-transform: lowercase;
+}
+
+.studio-cal-subscribe-list li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.studio-cal-subscribe-list li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #f3b0cd;
+}
+
+.studio-cal-subscribe .studio-ask-foot {
+  margin-top: 4px;
+}
+
+.studio-cal-subscribe .studio-today-go {
+  text-decoration: none;
+}
+
+/* in the admins' what's new: the gang's calendar popup, in small */
+.studio-whats-new-cal {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 77, 148, 0.35);
+}
+
+.studio-whats-new-cal .studio-cal-subscribe-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.studio-whats-new-cal .studio-cal-subscribe-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.studio-whats-new-cal-title {
+  margin: 2px 0 0;
+  color: #24221f;
+  font-size: 15px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+.studio-whats-new-cal-body {
+  margin: 0;
+  color: rgba(36, 34, 31, 0.68);
+  font-size: 12px;
+  font-weight: 300;
+  line-height: 1.5;
+}
+
+.studio-whats-new-cal-body b {
+  color: #ff4d94;
+  font-weight: 400;
+}
+
+.studio-whats-new-cal-go {
+  justify-self: end;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #31302e;
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: 0.04em;
 }

@@ -4,6 +4,7 @@ import { CalendarPlus, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { BloomWait, releaseLoginBloom } from "@/components/portal/StudioLoader";
+import { CalendarSubscribe } from "@/components/production/CalendarSubscribe";
 import { EventFacts } from "@/components/production/EventFacts";
 import type { ProductionShiftRow } from "@/integrations/supabase/types";
 import {
@@ -36,6 +37,8 @@ export function MemberSchedule() {
   const feed = mine.data?.calendarFeed ?? null;
   const addTo =
     feed && typeof navigator !== "undefined" ? calendarAddLink(feed, navigator.userAgent) : null;
+  // a word on how the calendar works first, before it's added
+  const [explaining, setExplaining] = useState(false);
 
   useEffect(() => {
     if (mine.data || mine.isError) releaseLoginBloom();
@@ -172,16 +175,14 @@ export function MemberSchedule() {
                     </small>
                   ) : null}
                   {upcoming && addTo ? (
-                    <a
+                    <button
+                      type="button"
                       className="studio-my-calendar"
-                      href={addTo.href}
-                      // the calendar app opens over the studio; google's page gets its own tab
-                      {...(addTo.app === "google" ? { target: "_blank", rel: "noreferrer" } : {})}
-                      title="adds every shift of yours, and keeps them up to date"
+                      onClick={() => setExplaining(true)}
                     >
                       <CalendarPlus aria-hidden="true" strokeWidth={1.5} />
                       {addTo.app === "google" ? "add to google calendar" : "add to calendar"}
-                    </a>
+                    </button>
                   ) : null}
                 </span>
               </div>
@@ -189,6 +190,14 @@ export function MemberSchedule() {
             </section>
           );
         })}
+      {addTo ? (
+        <CalendarSubscribe
+          open={explaining}
+          app={addTo.app}
+          href={addTo.href}
+          onClose={() => setExplaining(false)}
+        />
+      ) : null}
     </div>
   );
 }

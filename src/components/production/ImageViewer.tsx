@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import {
   Dialog,
@@ -14,6 +14,7 @@ export type ViewerImage = { id: string; name: string; href: string | null };
 /**
  * An image from the production, opened whole: click it in the grid, see all of it here. With more
  * than one, the arrows (and the arrow keys) step through them; a click outside or the x closes it.
+ * On a phone it's only the image: a swipe steps through, and a tap anywhere puts it away.
  */
 export function ImageViewer({
   images,
@@ -35,6 +36,27 @@ export function ImageViewer({
     onAt((at + by + images.length) % images.length);
   }
 
+  // on a phone: a swipe sideways steps through, a tap closes
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (event: React.TouchEvent) => {
+    const point = event.touches[0];
+    touch.current = point ? { x: point.clientX, y: point.clientY } : null;
+  };
+  const onTouchEnd = (event: React.TouchEvent) => {
+    const start = touch.current;
+    const point = event.changedTouches[0];
+    touch.current = null;
+    if (!start || !point) return;
+    const dx = point.clientX - start.x;
+    const dy = point.clientY - start.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+      step(dx < 0 ? 1 : -1);
+    } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+      // a tap, not a scroll: the buttons it lands on still work on a laptop
+      if (!(event.target as HTMLElement).closest("button")) onClose();
+    }
+  };
+
   // the arrow keys step through, like flipping pages
   useEffect(() => {
     if (!image || !many) return;
@@ -55,6 +77,8 @@ export function ImageViewer({
         className="studio-image-viewer"
         hideClose
         onOpenAutoFocus={(event) => event.preventDefault()}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
       >
         <DialogTitle className="sr-only">{image?.name ?? "image"}</DialogTitle>
         <DialogDescription className="sr-only">the whole image.</DialogDescription>

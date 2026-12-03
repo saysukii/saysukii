@@ -78,5 +78,5 @@ export async function memberCalendar(admin: Db, profileId: string, origin: strin
         return event ? [event] : [];
       }),
   );
-  return icsFile(events, new Date(), "say sukii shifts");
+  return icsFile(events, new Date(), "say sukii");
 }

@@ -14,7 +14,7 @@ export type WhatsNewStep = {
   /** the part of the page it lights up; with none, the card sits on the page alone */
   target?: string;
   /** something to see that isn't on the page: an email the team gets, or a toast */
-  preview?: "reminder-email" | "share-nudge";
+  preview?: "reminder-email" | "share-nudge" | "calendar-subscribe";
 };
 
 export type WhatsNewRelease = {
@@ -32,44 +32,50 @@ export const WHATS_NEW: WhatsNewRelease[] = [
     steps: [
       {
         title: "one schedule for every production",
-        body: "schedule → productions shows everyone's shifts across the week, each naming its event. pick a name to bring their week forward, or tap + to put someone on.",
+        body: "everyone's shifts across the week, in one place. tap + to put someone on.",
         page: "schedule",
         target: "[data-whats-new='production-week']",
       },
       {
         title: "see where else someone is",
-        body: "on a production's schedule, a small +1 on a day means they're also on another event. hover it, or tap it on a phone, to see which and when.",
+        body: "a +1 means they're also on another event that day. hover or tap to see it.",
         page: "production",
         target: "#schedule",
       },
       {
         title: "the gang gets their schedule by email",
-        body: "share with the gang sends each person their shifts, with a link to add them to their calendar. share updates sends only what changed, and the whole crew hears when the venue, dress code, or production days change.",
+        body: "sharing emails each person their shifts. updates send only what changed.",
         page: "production",
         target: ".studio-share-button",
       },
       {
+        title: "the gang's shifts, on their calendar",
+        body: "the gang can add their shifts to their calendar. it's a subscription, so when a shift changes here, their calendar updates on its own.",
+        page: "production",
+        preview: "calendar-subscribe",
+      },
+      {
         title: "reminders, on their own",
-        body: "24 hours before each shift, the person on it gets a reminder: when, where, the address, and what to wear. nothing to set up. this is what it looks like.",
+        body: "each person gets a reminder 24 hours before their shift.",
         page: "production",
         preview: "reminder-email",
       },
       {
         title: "a nudge to share",
-        body: "leave a production with changes the gang hasn't heard, and a note like this one offers to share them, with who's still waiting.",
+        body: "leave with unshared changes, and a note offers to share them.",
         page: "production",
         target: ".studio-prod-back",
         preview: "share-nudge",
       },
       {
         title: "images open whole",
-        body: "click any image in a production's vision to see all of it. the arrows step through the rest.",
+        body: "click any vision image to see it whole.",
         page: "production",
         target: "#vision",
       },
       {
         title: "the bell, on every device",
-        body: "each notification shows the time its activity happened: a new message, a booked call, a payment, a love note. what you clear or read on one device is cleared on your others, and only what happens while you're here pops up. the rest waits in the bell.",
+        body: "times show when each thing happened. cleared on one device, cleared on all.",
         page: "here",
         target: ".studio-pearl-bell",
       },
