@@ -1,19 +1,14 @@
-import { useRouter } from "@tanstack/react-router";
-import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { needsFlow } from "@/lib/os/how-we-flow";
+import { useProductionApi } from "@/lib/production-api";
+import { WhatsNewPreview } from "@/components/portal/WhatsNewPreview";
 import { useStudioSession } from "@/lib/studio-session";
-import { latestRelease, whatsNewNoticeId } from "@/lib/whats-new";
-import { cn } from "@/lib/utils";
+import { fromRect, studioViewport } from "@/lib/studio-zoom";
+import { latestRelease, whatsNewNoticeId, type WhatsNewStep } from "@/lib/whats-new";
 
 const localKey = (profileId: string, noticeId: string) => `say-sukii-${noticeId}:${profileId}`;
 
@@ -57,122 +52,346 @@ function markSeen(profileId: string, noticeId: string, devPreview: boolean) {
     });
 }
 
+/**
+ * Where the tour is, kept for this tab: a production page has its own frame, so going there starts
+ * the studio afresh, and the tour picks up where it was. -1 is the hello, before the first step.
+ */
+type Place = { noticeId: string; step: number; production: string | null };
+const placeKey = (profileId: string) => `say-sukii-whats-new-tour:${profileId}`;
+
+function keptPlace(profileId: string, noticeId: string): Place | null {
+  try {
+    const raw = sessionStorage.getItem(placeKey(profileId));
+    const place = raw ? (JSON.parse(raw) as Place) : null;
+    return place?.noticeId === noticeId ? place : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepPlace(profileId: string, place: Place | null) {
+  try {
+    if (place) sessionStorage.setItem(placeKey(profileId), JSON.stringify(place));
+    else sessionStorage.removeItem(placeKey(profileId));
+  } catch {
+    // the tour stays on this page
+  }
+}
+
 // locally, it can be opened again to look at it
 export const WHATS_NEW_OPEN_EVENT = "say-sukii-whats-new-open";
 
+type Box = { top: number; left: number; width: number; height: number };
+
+/** whether the admin is on the page the step lives on */
+function onPage(step: WhatsNewStep, pathname: string, search: string, production: string | null) {
+  if (step.page === "schedule") {
+    return (
+      pathname === "/calendar" &&
+      Boolean(new URLSearchParams(search).get("view")?.includes("productions"))
+    );
+  }
+  if (step.page === "production") return Boolean(production) && pathname === production;
+  return true;
+}
+
 /**
- * What's new, for the admins: the first time they open the studio after new things ship, a short
- * walkthrough, one new thing at a time, with "show me" to go to it. Once they've been through it or
- * closed it, it's kept on their account and never comes back, on any device. Team members never see
- * it.
+ * What's new, for the admins: the first time they open the studio after new things ship, a tour
+ * like the one members get of their today. It goes to each new thing's page and lights it up, one
+ * at a time. It shows once: the moment it opens it's kept on their account, so it never comes back,
+ * on any device, even if they close the tab partway. Team members never see it.
  */
 export function WhatsNew() {
   const { profile, devPreview } = useStudioSession();
   const router = useRouter();
+  const location = useRouterState({ select: (state) => state.location });
+  const api = useProductionApi();
   const release = latestRelease();
-  const [open, setOpen] = useState(false);
-  const [step, setStep] = useState(0);
   const noticeId = release ? whatsNewNoticeId(release) : "";
   const isAdmin = profile.role === "admin";
 
+  const [place, setPlace] = useState<Place | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  // the card waits for its page and its part of it, so it never points at nothing
+  const [ready, setReady] = useState(false);
+  const [cardHeight, setCardHeight] = useState(0);
+  const card = useRef<HTMLDivElement>(null);
+
+  const go = useCallback(
+    (next: Place | null) => {
+      keepPlace(profile.id, next);
+      setPlace(next);
+    },
+    [profile.id],
+  );
+
+  /** the production the tour shows: the running one with the most people on it */
+  const pickProduction = useCallback(async () => {
+    try {
+      const { productions } = await api.all();
+      const running = productions.filter((row) => row.status !== "wrapped" && row.team_open);
+      const pool = running.length ? running : productions;
+      return [...pool].sort((a, b) => b.crew - a.crew)[0]?.path ?? null;
+    } catch {
+      return null;
+    }
+  }, [api]);
+
+  const begin = useCallback(async () => {
+    go({ noticeId, step: -1, production: await pickProduction() });
+  }, [go, noticeId, pickProduction]);
+
+  // it picks up where it was, if this tab was partway through
+  useEffect(() => {
+    if (!release || !isAdmin) return;
+    const kept = keptPlace(profile.id, noticeId);
+    if (kept) setPlace(kept);
+  }, [release, isAdmin, profile.id, noticeId]);
+
   useEffect(() => {
     if (!release || !isAdmin || needsFlow(profile)) return;
+    if (keptPlace(profile.id, noticeId)) return;
     let stop = false;
     void seenRelease(profile.id, noticeId, devPreview).then((seen) => {
       if (stop || seen) return;
       // a moment after the page settles, so it isn't the first thing in the way
       window.setTimeout(() => {
         if (stop) return;
-        setStep(0);
-        setOpen(true);
+        // seen from the moment it opens: once, and never again
+        markSeen(profile.id, noticeId, devPreview);
+        void begin();
       }, 900);
     });
     return () => {
       stop = true;
     };
-  }, [release, isAdmin, profile, noticeId, devPreview]);
+  }, [release, isAdmin, profile, noticeId, devPreview, begin]);
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const reopen = () => {
-      setStep(0);
-      setOpen(true);
-    };
+    if (!import.meta.env.DEV || !isAdmin) return;
+    const reopen = () => void begin();
+    // locally, "?whats-new=1" on any studio page opens it, seen or not
+    if (new URLSearchParams(window.location.search).has("whats-new")) {
+      window.setTimeout(reopen, 900);
+    }
     window.addEventListener(WHATS_NEW_OPEN_EVENT, reopen);
     return () => window.removeEventListener(WHATS_NEW_OPEN_EVENT, reopen);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
-  if (!release || !isAdmin) return null;
-  const current = release.steps[step];
-  if (!current) return null;
-  const last = step === release.steps.length - 1;
+  const current = place && release ? release.steps[place.step] : undefined;
+  const here = current
+    ? onPage(current, location.pathname, location.searchStr, place?.production ?? null)
+    : true;
+  // a step whose production can't be found is shown where the admin is, without a light
+  const reachable = !current || current.page !== "production" || Boolean(place?.production);
 
-  function finish() {
-    setOpen(false);
+  // each step goes to its page first
+  useEffect(() => {
+    if (!current || here || !reachable || !place) return;
+    setReady(false);
+    setBox(null);
+    if (current.page === "schedule") {
+      void router.navigate({ to: "/calendar", search: { view: "productions" } });
+    } else if (current.page === "production" && place.production) {
+      void router.history.push(place.production);
+    }
+  }, [current, here, reachable, place, router]);
+
+  const find = useCallback(
+    () =>
+      // the one showing: some parts, like the bell, are drawn once for phones and once for desktops
+      current?.target
+        ? ([...document.querySelectorAll<HTMLElement>(current.target)].find(
+            (el) => el.getBoundingClientRect().height > 0,
+          ) ?? null)
+        : null,
+    [current],
+  );
+
+  const measure = useCallback(() => {
+    const el = find();
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setBox({
+      top: fromRect(rect.top),
+      left: fromRect(rect.left),
+      width: fromRect(rect.width),
+      height: fromRect(rect.height),
+    });
+  }, [find]);
+
+  // then waits for its part of the page, brings it into view, and follows it as the page moves
+  useEffect(() => {
+    if (!current) return;
+    if (!here && reachable) return;
+    setReady(false);
+    setBox(null);
+    let settle = 0;
+    let stopSettle = 0;
+    const started = Date.now();
+    const light = (el: HTMLElement) => {
+      // only what's off screen is scrolled to; the bell, pinned in the corner, never moves the page
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        const tall = fromRect(rect.height) > studioViewport().height * 0.6;
+        el.scrollIntoView({ block: tall ? "start" : "center", behavior: "smooth" });
+      }
+      measure();
+      setReady(true);
+      settle = window.setInterval(measure, 60);
+      stopSettle = window.setTimeout(() => window.clearInterval(settle), 900);
+    };
+    const look = window.setInterval(() => {
+      const el = find();
+      if (el && el.getBoundingClientRect().height > 0) {
+        window.clearInterval(look);
+        light(el);
+      } else if (!current.target || Date.now() - started > 6000) {
+        // nothing to light: the card says it on the page alone
+        window.clearInterval(look);
+        setReady(true);
+      }
+    }, 100);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.clearInterval(look);
+      window.clearInterval(settle);
+      window.clearTimeout(stopSettle);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [current, here, reachable, find, measure]);
+
+  const hello = Boolean(place && place.step === -1);
+  const showCard = Boolean(place) && (hello || ready);
+  // the card is measured as it grows, like when a preview inside it finishes loading
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    setCardHeight(el.offsetHeight);
+    const watch = new ResizeObserver(() => setCardHeight(el.offsetHeight));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [showCard, place]);
+
+  const finish = useCallback(() => {
+    go(null);
+    setBox(null);
     markSeen(profile.id, noticeId, devPreview);
+  }, [go, profile.id, noticeId, devPreview]);
+
+  useEffect(() => {
+    if (!place) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") finish();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [place, finish]);
+
+  if (!release || !isAdmin || !place || typeof document === "undefined") return null;
+  if (!hello && !current) return null;
+
+  const total = release.steps.length;
+  const last = place.step === total - 1;
+
+  // the card sits under the lit part if there's room, above it if not, and at the foot otherwise
+  const pad = 8;
+  const gap = 14;
+  const edge = 16;
+  const screen = studioViewport();
+  const preview = hello ? undefined : current?.preview;
+  // the reminder email gets room to read; the nudge's toast is about a toast wide
+  const roomy = preview === "reminder-email" ? 500 : preview ? 400 : hello ? 380 : 340;
+  const width = Math.min(roomy, screen.width - edge * 2);
+  // with nothing lit, it sits in the middle of the page
+  let top = (screen.height - cardHeight) / 2;
+  let left = (screen.width - width) / 2;
+  if (box && !hello) {
+    const below = box.top + box.height + pad + gap;
+    const above = box.top - pad - gap - cardHeight;
+    if (below + cardHeight <= screen.height - edge) top = below;
+    else if (above >= edge) top = above;
+    // a part too tall for either: the card waits at the foot of the screen, over its end
+    else top = screen.height - cardHeight - edge;
+    left = Math.min(Math.max(box.left, edge), screen.width - width - edge);
   }
 
-  function showMe(href: string) {
-    finish();
-    void router.history.push(href);
-  }
+  const step = (to: number) => go({ ...place, step: to });
 
-  return (
-    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : finish())}>
-      <DialogContent
-        overlayClassName="studio-task-veil"
-        className="studio-task-modal studio-whats-new"
-        hideClose
-        onOpenAutoFocus={(event) => event.preventDefault()}
-      >
-        <div className="studio-whats-new-head">
-          <p className="studio-kicker">new in the studio · {release.when}</p>
-          <DialogClose className="studio-task-close" aria-label="Close">
-            <X aria-hidden="true" />
-          </DialogClose>
-        </div>
-        <DialogTitle className="studio-whats-new-title">{current.title}</DialogTitle>
-        <DialogDescription className="studio-whats-new-body">{current.body}</DialogDescription>
-        {current.href ? (
-          <button
-            type="button"
-            className="studio-whats-new-show"
-            onClick={() => showMe(current.href!)}
-          >
-            show me
-          </button>
-        ) : null}
-        <div className="studio-whats-new-foot">
-          <span
-            className="studio-whats-new-dots"
-            aria-label={`${step + 1} of ${release.steps.length}`}
-          >
-            {release.steps.map((item, index) => (
-              <button
-                key={item.title}
-                type="button"
-                aria-label={item.title}
-                className={cn(index === step && "is-on")}
-                onClick={() => setStep(index)}
-              />
-            ))}
-          </span>
-          <span className="studio-whats-new-go">
-            {step > 0 ? (
-              <button type="button" className="studio-ghost" onClick={() => setStep(step - 1)}>
-                back
+  return createPortal(
+    <div
+      className="studio-tour studio-whats-new-tour"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="studio-whats-new-title"
+    >
+      <div className={box && !hello ? "studio-tour-catch" : "studio-tour-catch is-dim"} />
+      {box && !hello ? (
+        <div
+          className="studio-tour-light"
+          aria-hidden="true"
+          style={{
+            top: box.top - pad,
+            left: box.left - pad,
+            width: box.width + pad * 2,
+            height: box.height + pad * 2,
+          }}
+        />
+      ) : null}
+      {showCard ? (
+        <div
+          ref={card}
+          className="studio-tour-card studio-whats-new-card"
+          style={{ top: Math.max(top, edge), left, width }}
+        >
+          {hello ? (
+            <>
+              <p className="studio-tour-kicker">new in the studio · {release.when}</p>
+              <h2 id="studio-whats-new-title">a few new things</h2>
+              <p className="studio-tour-body">
+                {total} new things in the studio, mostly around productions and the gang. a quick
+                look around, page by page.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="studio-tour-kicker">
+                new in the studio · {place.step + 1} of {total}
+              </p>
+              <h2 id="studio-whats-new-title">{current!.title}</h2>
+              <p className="studio-tour-body">{current!.body}</p>
+              {preview ? <WhatsNewPreview kind={preview} production={place.production} /> : null}
+            </>
+          )}
+          <div className="studio-tour-foot">
+            {last ? (
+              <span />
+            ) : (
+              <button type="button" className="studio-tour-skip" onClick={finish}>
+                skip
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="studio-today-go"
-              onClick={() => (last ? finish() : setStep(step + 1))}
-            >
-              {last ? "got it" : "next"}
-            </button>
-          </span>
+            )}
+            <span className="studio-tour-go">
+              {place.step > 0 ? (
+                <button type="button" className="studio-ghost" onClick={() => step(place.step - 1)}>
+                  back
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="studio-today-go"
+                onClick={() => (last ? finish() : step(place.step + 1))}
+              >
+                {hello ? "show me around" : last ? "got it" : "next"}
+              </button>
+            </span>
+          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : null}
+    </div>,
+    document.body,
   );
 }

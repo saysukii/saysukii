@@ -56,6 +56,7 @@ import {
   hasNotice,
   markNoticeToasted,
   markNoticesRead,
+  noticeAt,
   noticeIsFresh,
   pushNotice,
   readNotices,
@@ -850,7 +851,7 @@ function NoticeModal({
               <li key={notice.id}>
                 <div className="studio-notice-head">
                   <p className="studio-notice-line">{noticeTitle(notice.title)}</p>
-                  <time dateTime={notice.createdAt}>{noticeWhen(notice.createdAt)}</time>
+                  <time dateTime={noticeAt(notice)}>{noticeWhen(noticeAt(notice))}</time>
                 </div>
                 {notice.body ? <p className="studio-notice-message">{notice.body}</p> : null}
                 <span className="studio-notice-actions">

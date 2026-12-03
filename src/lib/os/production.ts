@@ -513,6 +513,20 @@ export const STUDIO_ADDRESS =
   "Zero Empty Spaces, 800 Silks Run, Suite 1307, Hallandale Beach, FL 33009";
 
 /** "Cara", the way the production pages name a teammate */
+/** the nudge on leaving a production with unshared changes: what's waiting, and who for */
+export function nudgeWords(projectName: string, names: string[]) {
+  const project = shortProjectName(projectName).toLowerCase();
+  const who =
+    names.length === 0
+      ? "the gang hasn't heard the new details yet."
+      : names.length === 1
+        ? `${names[0]} hasn't heard yet.`
+        : names.length === 2
+          ? `${names[0]} and ${names[1]} haven't heard yet.`
+          : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)} haven't heard yet.`;
+  return { title: `${project} has changes to share`, body: who };
+}
+
 export function firstName(name: string) {
   return name.trim().split(/\s+/)[0] ?? name;
 }

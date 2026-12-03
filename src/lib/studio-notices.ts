@@ -108,8 +108,16 @@ function write(notices: StudioNotice[]) {
   window.dispatchEvent(new Event(EVENT));
 }
 
+/** when a notice's activity happened: the message arriving, the call booked, the payment landing */
+export function noticeAt(notice: Pick<StudioNotice, "createdAt" | "happenedAt">) {
+  return notice.happenedAt ?? notice.createdAt;
+}
+
+/** newest activity first */
 export function readNotices() {
-  return read().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // times come from more than one place, written more than one way, so they're compared as times
+  const time = (notice: StudioNotice) => Date.parse(noticeAt(notice)) || 0;
+  return read().sort((a, b) => time(b) - time(a));
 }
 
 /** whether this browser has had the notice, so a moment isn't celebrated twice */

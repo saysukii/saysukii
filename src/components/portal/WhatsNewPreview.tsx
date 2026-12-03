@@ -1,0 +1,134 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { firstName, nudgeWords, shiftAddress, type ProductionView } from "@/lib/os/production";
+import { reminderHtml } from "@/lib/os/production-email";
+import { useProductionApi } from "@/lib/production-api";
+import type { WhatsNewStep } from "@/lib/whats-new";
+
+/** the production the tour is on, from what its page already loaded */
+function useTourProduction(path: string | null) {
+  const api = useProductionApi();
+  const slug = path?.split("/").pop() ?? "";
+  const page = useQuery({
+    queryKey: ["os", "production-page", slug],
+    queryFn: () => api.page(slug),
+    enabled: Boolean(slug),
+  });
+  return page.data?.view ?? null;
+}
+
+/**
+ * What a what's new step shows that isn't on the page itself: the reminder email someone on the
+ * production gets, or the nudge an admin sees on leaving it. Drawn from the production the tour is
+ * on, so it's their own people and their own shifts.
+ */
+export function WhatsNewPreview({
+  kind,
+  production,
+}: {
+  kind: NonNullable<WhatsNewStep["preview"]>;
+  production: string | null;
+}) {
+  const view = useTourProduction(production);
+  return kind === "reminder-email" ? <ReminderEmail view={view} /> : <ShareNudge view={view} />;
+}
+
+/** the reminder for the production's first shift, as its person gets it the day before */
+function ReminderEmail({ view }: { view: ProductionView | null }) {
+  const html = useMemo(() => {
+    const shift = [...(view?.shifts ?? [])].sort((a, b) =>
+      `${a.day}${a.starts}`.localeCompare(`${b.day}${b.starts}`),
+    )[0];
+    const person = view?.people.find((item) => item.id === shift?.profile_id);
+    const origin = typeof window === "undefined" ? "" : window.location.origin;
+    if (!view || !shift) {
+      return reminderHtml({
+        projectName: view?.production.project_name ?? "Lumen Studio: Live + Labs",
+        given: "Nina",
+        first: true,
+        when: "tomorrow",
+        shift: { day: "2026-12-08", starts: "10:00", ends: "18:00", location: "studio" },
+        address: view?.production.studio_address ?? null,
+        dressCode: view?.production.dress_code ?? null,
+        url: origin,
+        origin,
+      });
+    }
+    return reminderHtml({
+      projectName: view.production.project_name,
+      given: person?.name ?? null,
+      first: true,
+      when: "tomorrow",
+      shift,
+      address: shiftAddress(shift.location, {
+        studioAddress: view.production.studio_address,
+        venue: view.event.venueName,
+        venueAddress: view.event.venueAddress,
+      }),
+      dressCode: view.production.dress_code,
+      url: `${origin}${view.path}`,
+      origin,
+    });
+  }, [view]);
+
+  // the email at its own width, shrunk to fit the card; scrolled within when it runs long
+  const LETTER = 600;
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(900);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const size = () => setWidth(el.clientWidth);
+    size();
+    const watch = new ResizeObserver(size);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const fit = () => {
+    const doc = frame.current?.contentDocument;
+    const next = doc?.documentElement.scrollHeight ?? 0;
+    if (next > 0) setHeight(next);
+  };
+
+  const scale = width ? width / LETTER : 0;
+  return (
+    <div ref={box} className="studio-whats-new-letter" aria-label="the reminder email">
+      <div style={{ height: height * scale }}>
+        <iframe
+          ref={frame}
+          title="the reminder email"
+          srcDoc={html}
+          onLoad={fit}
+          tabIndex={-1}
+          style={{ width: LETTER, height, transform: `scale(${scale})` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** the toast an admin sees on leaving a production the gang hasn't heard the changes to */
+function ShareNudge({ view }: { view: ProductionView | null }) {
+  const names = (view?.crew ?? [])
+    // the admin looking isn't who's waiting to hear
+    .filter((id) => id !== view?.viewer.id)
+    .map((id) => view?.people.find((person) => person.id === id && person.active))
+    .flatMap((person) => (person ? [firstName(person.name).toLowerCase()] : []))
+    .slice(0, 2);
+  const words = nudgeWords(
+    view?.production.project_name ?? "Lumen Studio: Live + Labs",
+    names.length ? names : ["nina", "cara"],
+  );
+  return (
+    <div className="studio-toast studio-whats-new-toast" aria-label="the share nudge">
+      <p className="studio-toast-title">{words.title}</p>
+      <p className="studio-toast-body">{words.body}</p>
+      <span className="studio-toast-action">share</span>
+    </div>
+  );
+}

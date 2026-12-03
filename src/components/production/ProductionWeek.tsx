@@ -193,7 +193,11 @@ export function ProductionWeek({ tabs }: { tabs: ReactNode }) {
           <p className="studio-empty">the productions didn&apos;t load. try again in a moment.</p>
         ) : null}
         <div className="studio-schedule is-full">
-          <section className="studio-agenda studio-crew-week" aria-label="week">
+          <section
+            className="studio-agenda studio-crew-week"
+            aria-label="week"
+            data-whats-new="production-week"
+          >
             <div className="studio-cal-head">
               <button
                 type="button"

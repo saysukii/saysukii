@@ -21555,11 +21555,17 @@ a.studio-schedule-row.is-link:hover {
 .studio-tour-go {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 18px;
 }
 
 .studio-tour-go .studio-today-go {
   min-height: 38px;
+}
+
+/* the buttons sit as far in from the card's right edge as skip does from its left */
+.studio-tour-go .studio-ghost,
+.studio-tour-go .studio-today-go {
+  padding: 0;
 }
 
 .studio-tour-skip {
@@ -26501,85 +26507,47 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   }
 }
 
-/* what's new, for the admins: one new thing at a time */
-.studio-whats-new {
-  display: grid;
-  gap: 12px;
-  max-width: 30rem;
-  padding: 18px 22px 18px;
+/* what's new, for the admins: the studio tour's look, page by page; with nothing lit, the page dims */
+.studio-tour-catch.is-dim {
+  background: rgba(36, 34, 31, 0.36);
 }
 
-.studio-whats-new-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+/* a tall card, like one carrying an email, scrolls within the screen rather than off it */
+.studio-whats-new-card {
+  max-height: calc(calc(100vh / var(--studio-vz, 1)) - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
-.studio-whats-new-head .studio-kicker {
-  margin: 0;
-  font-size: 12px;
+/* the reminder email, shrunk to fit the card */
+.studio-whats-new-letter {
+  margin-top: 6px;
+  max-height: min(420px, calc(calc(100vh / var(--studio-vz, 1)) * 0.46));
+  overflow-y: auto;
+  border-radius: 16px;
+  background: #f5e6e8;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 77, 148, 0.35);
+  scrollbar-width: none;
 }
 
-.studio-whats-new-title {
-  margin: 0;
-  color: #24221f;
-  font-size: 22px;
-  font-weight: 300;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+.studio-whats-new-letter > div {
+  overflow: hidden;
 }
 
-.studio-whats-new-body {
-  margin: 0;
-  color: rgba(36, 34, 31, 0.68);
-  font-size: 14px;
-  font-weight: 300;
-  line-height: 1.55;
-}
-
-.studio-whats-new-show {
-  justify-self: start;
-  padding: 0;
+.studio-whats-new-letter iframe {
+  display: block;
   border: 0;
-  background: none;
-  color: #ff4d94;
-  font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
+  transform-origin: top left;
+  pointer-events: none;
 }
 
-.studio-whats-new-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+/* the share nudge, as it shows in the corner, inside the card */
+.studio-whats-new-toast {
+  width: auto;
   margin-top: 6px;
 }
 
-.studio-whats-new-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.studio-whats-new-dots button {
-  width: 7px;
-  height: 7px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: #ffdbdb;
-  cursor: pointer;
-}
-
-.studio-whats-new-dots button.is-on {
-  width: 18px;
-  background: #ff4d94;
-}
-
-.studio-whats-new-go {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.studio-whats-new-toast .studio-toast-action {
+  margin-top: 2px;
 }

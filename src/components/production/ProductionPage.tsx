@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { BloomWait, releaseLoginBloom } from "@/components/portal/StudioLoader";
 import { ProductionBoard, TeamHeader } from "@/components/production/ProductionBoard";
-import { firstName, shortProjectName, type ProductionView } from "@/lib/os/production";
+import { firstName, nudgeWords, type ProductionView } from "@/lib/os/production";
 import { useProductionApi } from "@/lib/production-api";
 import { cn } from "@/lib/utils";
 
@@ -152,14 +152,5 @@ function unsharedNudge(view: ProductionView) {
   });
   const names = [...new Set(waiting)];
   if (!names.length && !view.detailsChanged) return null;
-  const project = shortProjectName(view.production.project_name).toLowerCase();
-  const who =
-    names.length === 0
-      ? "the gang hasn't heard the new details yet."
-      : names.length === 1
-        ? `${names[0]} hasn't heard yet.`
-        : names.length === 2
-          ? `${names[0]} and ${names[1]} haven't heard yet.`
-          : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)} haven't heard yet.`;
-  return { title: `${project} has changes to share`, body: who };
+  return nudgeWords(view.production.project_name, names);
 }
