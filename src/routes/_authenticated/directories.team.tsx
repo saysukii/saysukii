@@ -272,7 +272,7 @@ function TeamDirectoryPage() {
         placeholder="find someone…"
         onChange={setSearch}
       />
-      {team.isPending ? <BloomWait label="opening the gang" compact /> : null}
+      {team.isPending ? <BloomWait label="opening the gang" /> : null}
       {team.isError ? (
         <p className="studio-pearl-note">the gang didn't open. try again in a moment.</p>
       ) : null}

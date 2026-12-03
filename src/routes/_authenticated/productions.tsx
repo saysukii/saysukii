@@ -88,7 +88,7 @@ function ProductionsPage() {
         ) : null}
       </header>
 
-      {list.isPending ? <BloomWait label="opening the productions" compact /> : null}
+      {list.isPending ? <BloomWait label="opening the productions" /> : null}
       {list.isError ? (
         <p className="studio-pearl-note">
           the productions didn't open.{" "}

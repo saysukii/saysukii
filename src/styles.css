@@ -16135,12 +16135,14 @@ a.studio-kicker:hover {
 .studio-bloom-wait:not(.is-compact) {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 40;
   width: auto;
+  height: auto;
   max-width: none;
   min-height: 0;
   margin: 0;
   padding: 0;
+  place-items: center;
   pointer-events: none;
 }
 

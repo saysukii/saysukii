@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export const STUDIO_LOADERS = ["bloom", "page", "line", "dots", "veil", "ring"] as const;
 
@@ -46,15 +47,16 @@ export function StudioLoader({
 }
 
 export function BloomWait({ label, compact = false }: { label: string; compact?: boolean }) {
-  return (
-    <div
-      className={compact ? "studio-bloom-wait is-compact" : "studio-bloom-wait studio-home"}
-      role="status"
-    >
+  // a page's wait goes straight on the page itself, so nothing around it can pull it off center
+  const [onPage, setOnPage] = useState(false);
+  useEffect(() => setOnPage(!compact), [compact]);
+  const wait = (
+    <div className={compact ? "studio-bloom-wait is-compact" : "studio-bloom-wait"} role="status">
       <span className="sr-only">{label}</span>
       <StudioLoader kind="bloom" waiting />
     </div>
   );
+  return onPage ? createPortal(wait, document.body) : wait;
 }
 
 const LOGIN_BLOOM = "say-sukii-bloom-login";
