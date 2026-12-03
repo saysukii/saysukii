@@ -19,6 +19,7 @@ import {
 } from "@/lib/os/production";
 import { formatMoneyExact } from "@/lib/money";
 import { useProductionApi } from "@/lib/production-api";
+import { calendarAddLink } from "@/lib/shift-calendar";
 import { cn } from "@/lib/utils";
 
 const slugOf = (path: string) => path.split("/").pop() ?? "";
@@ -31,8 +32,10 @@ export function MemberSchedule() {
   const api = useProductionApi();
   const mine = useQuery({ queryKey: ["os", "my-productions"], queryFn: () => api.mine() });
   const today = studioToday();
-  // google calendar's page that adds every shift of theirs in one tap, and keeps them current
-  const googleCalendar = mine.data?.googleCalendar ?? null;
+  // every shift of theirs onto this device's own calendar (google's, on the web, off apple devices)
+  const feed = mine.data?.calendarFeed ?? null;
+  const addTo =
+    feed && typeof navigator !== "undefined" ? calendarAddLink(feed, navigator.userAgent) : null;
 
   useEffect(() => {
     if (mine.data || mine.isError) releaseLoginBloom();
@@ -168,16 +171,16 @@ export function MemberSchedule() {
                       {formatMoneyExact(ratePay(rate, hours) ?? 0)}
                     </small>
                   ) : null}
-                  {upcoming && googleCalendar ? (
+                  {upcoming && addTo ? (
                     <a
                       className="studio-my-calendar"
-                      href={googleCalendar}
-                      target="_blank"
-                      rel="noreferrer"
+                      href={addTo.href}
+                      // the calendar app opens over the studio; google's page gets its own tab
+                      {...(addTo.app === "google" ? { target: "_blank", rel: "noreferrer" } : {})}
                       title="adds every shift of yours, and keeps them up to date"
                     >
                       <CalendarPlus aria-hidden="true" strokeWidth={1.5} />
-                      add to google calendar
+                      {addTo.app === "google" ? "add to google calendar" : "add to calendar"}
                     </a>
                   ) : null}
                 </span>

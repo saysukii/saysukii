@@ -250,18 +250,23 @@ export function unsharedPeople(
   ];
 }
 
-/** the team can open a production until it wraps */
+/**
+ * the team sees a production until its last production day ends; after that it's gone from their
+ * today, their productions, and their schedule, and its page doesn't open for them
+ */
 export function teamCanOpen(phase: ProductionStatus) {
-  return phase !== "wrapped";
+  return phase === "pre_production" || phase === "production";
 }
 
 /** what happens next, for the line under the steps: "production starts mon 11/30 · 10:00am" */
 export function phaseNext(schedule: ProductionSchedule, phase: ProductionStatus) {
   if (!schedule.start) return "add production days and it moves along on its own.";
   if (phase === "pre_production") return `production starts ${taskWhen(schedule.start)}`;
-  if (phase === "production") return `post-production starts ${taskWhen(schedule.end)}`;
+  if (phase === "production") {
+    return `post-production starts ${taskWhen(schedule.end)}, and the team stops seeing it then`;
+  }
   if (phase === "post_production") {
-    return `wraps ${taskWhen(schedule.wraps)}, and the team can't open it after that`;
+    return `wraps ${taskWhen(schedule.wraps)}. the team doesn't see it anymore.`;
   }
   return `wrapped ${taskWhen(schedule.wraps)}`;
 }

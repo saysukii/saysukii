@@ -129,7 +129,7 @@ export function WhatsNew() {
   const pickProduction = useCallback(async () => {
     try {
       const { productions } = await api.all();
-      const running = productions.filter((row) => row.status !== "wrapped" && row.team_open);
+      const running = productions.filter((row) => row.status !== "wrapped");
       const pool = running.length ? running : productions;
       return [...pool].sort((a, b) => b.crew - a.crew)[0]?.path ?? null;
     } catch {

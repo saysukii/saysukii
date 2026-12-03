@@ -92,8 +92,10 @@ describe("where a production is, on its own", () => {
     assert.equal(productionPhase(schedule, at("2026-11-15T04:31:00Z")), "wrapped");
   });
 
-  it("closes to the team only once it's wrapped", () => {
-    assert.equal(teamCanOpen("post_production"), true);
+  it("closes to the team once its last production day ends", () => {
+    assert.equal(teamCanOpen("pre_production"), true);
+    assert.equal(teamCanOpen("production"), true);
+    assert.equal(teamCanOpen("post_production"), false);
     assert.equal(teamCanOpen("wrapped"), false);
   });
 

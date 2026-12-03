@@ -21,7 +21,6 @@ import {
 } from "@/lib/dev-preview-data";
 import { cleanAccess, DEFAULT_ADMIN_ACCESS, hasAccess } from "@/lib/os/access";
 import { inquiryHoldDates } from "@/lib/os/inquiry-holds";
-import { googleSubscribeLink } from "@/lib/shift-calendar";
 import {
   assignmentHeadline,
   defaultProjectName,
@@ -1801,10 +1800,8 @@ export const previewProduction = {
     const viewer = previewViewer();
     const state = read();
     return {
-      // google can't reach a local studio, so this opens google's page on a sample calendar
-      googleCalendar: googleSubscribeLink(
-        `${window.location.origin}/api/calendar/feed/preview.ics`,
-      ),
+      // a sample calendar: nothing outside can reach a local studio, so it adds nothing
+      calendarFeed: `${window.location.origin}/api/calendar/feed/preview.ics`,
       // their own rates, and only theirs: one for each production they're on
       rates: Object.fromEntries(
         Object.values(state.productions).flatMap((item) =>

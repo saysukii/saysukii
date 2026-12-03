@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { shiftAddress } from "@/lib/os/production";
-import { calendarShift, googleSubscribeLink, icsFile } from "@/lib/shift-calendar";
+import { calendarShift, icsFile } from "@/lib/shift-calendar";
 
 import type { supabaseAdmin } from "@/integrations/supabase/client.server";
 
@@ -45,9 +45,12 @@ export function feedUrl(origin: string, profileId: string) {
   return `${origin.replace(/\/$/, "")}/api/calendar/feed/${feedKey(profileId)}.ics`;
 }
 
-/** google calendar's page that adds someone's calendar in one tap */
-export function googleCalendarFor(origin: string, profileId: string) {
-  return googleSubscribeLink(feedUrl(origin, profileId));
+/**
+ * "add to calendar" in an email: the studio sees which device opened it, then sends it on to that
+ * device's own calendar, or to google calendar on the web
+ */
+export function calendarAddUrl(origin: string, profileId: string) {
+  return `${origin.replace(/\/$/, "")}/api/calendar/add/${feedKey(profileId)}`;
 }
 
 /**

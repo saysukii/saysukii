@@ -1017,11 +1017,11 @@ export async function shareProduction(
   let invited = 0;
   // schedules emailed to members already in the studio
   let emailed = 0;
-  // "add to google calendar" in their email: google's page that adds their own calendar of shifts,
-  // which keeps itself up to date
-  const { googleCalendarFor } = await import("@/lib/os/calendar-feed.server");
+  // "add to your calendar" in their email: their own calendar of shifts, which keeps itself up to
+  // date, added to whichever calendar the device they open it on uses
+  const { calendarAddUrl } = await import("@/lib/os/calendar-feed.server");
   const calendarFor = (personId: string, list: unknown[]) =>
-    list.length ? googleCalendarFor(origin, personId) : null;
+    list.length ? calendarAddUrl(origin, personId) : null;
   for (const person of profiles.data ?? []) {
     // someone turned off since they were scheduled hears nothing until they're turned back on
     if (!person.active) continue;

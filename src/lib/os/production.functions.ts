@@ -570,7 +570,7 @@ export const setProductionTaskDone = createServerFn({ method: "POST" })
         .eq("profile_id", context.profile.id);
       if (!mine.count) throw new Error("only the people on a task can check it off.");
       if (!(await productionStillOpen(supabaseAdmin, task.data.inquiry_id))) {
-        throw new Error("this production has wrapped.");
+        throw new Error("this production has ended.");
       }
     }
     const { error } = await supabaseAdmin
@@ -701,11 +701,11 @@ export const listMyProductions = createServerFn({ method: "GET" })
         .select("inquiry_id, cents, per")
         .eq("profile_id", context.profile.id),
     ]);
-    const { googleCalendarFor } = await import("@/lib/os/calendar-feed.server");
+    const { feedUrl } = await import("@/lib/os/calendar-feed.server");
     return {
       productions,
-      /** google calendar's page that adds every shift of theirs, and keeps them up to date */
-      googleCalendar: googleCalendarFor(appOrigin(), context.profile.id),
+      /** their own calendar of shifts, which their calendar app adds and keeps up to date */
+      calendarFeed: feedUrl(appOrigin(), context.profile.id),
       // by production, since each one sets its own
       rates: rateMap(
         (rates.data ?? []).map((row) => ({

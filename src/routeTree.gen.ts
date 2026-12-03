@@ -62,6 +62,7 @@ import { Route as AuthenticatedDirectoriesVendorsIndexRouteImport } from './rout
 import { Route as AuthenticatedDirectoriesVendorsIdRouteImport } from './routes/_authenticated/directories.vendors.$id'
 import { Route as AuthenticatedDirectoriesVenuesIndexRouteImport } from './routes/_authenticated/directories.venues.index'
 import { Route as AuthenticatedDirectoriesVenuesIdRouteImport } from './routes/_authenticated/directories.venues.$id'
+import { Route as ApiCalendarAddKeyRouteImport } from './routes/api/calendar/add.$key'
 import { Route as ApiCalendarFeedKeyRouteImport } from './routes/api/calendar/feed.$key'
 import { Route as ApiIntegrationsGmailCallbackRouteImport } from './routes/api/integrations/gmail/callback'
 import { Route as ApiIntegrationsGoogleCallbackRouteImport } from './routes/api/integrations/google/callback'
@@ -342,6 +343,11 @@ const AuthenticatedDirectoriesVenuesIdRoute =
     path: '/$id',
     getParentRoute: () => AuthenticatedDirectoriesVenuesRoute,
   } as any)
+const ApiCalendarAddKeyRoute = ApiCalendarAddKeyRouteImport.update({
+  id: '/api/calendar/add/$key',
+  path: '/api/calendar/add/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCalendarFeedKeyRoute = ApiCalendarFeedKeyRouteImport.update({
   id: '/api/calendar/feed/$key',
   path: '/api/calendar/feed/$key',
@@ -417,6 +423,7 @@ export interface FileRoutesByFullPath {
   '/api/love-notes/': typeof ApiLoveNotesIndexRoute
   '/directories/vendors/$id': typeof AuthenticatedDirectoriesVendorsIdRoute
   '/directories/venues/$id': typeof AuthenticatedDirectoriesVenuesIdRoute
+  '/api/calendar/add/$key': typeof ApiCalendarAddKeyRoute
   '/api/calendar/feed/$key': typeof ApiCalendarFeedKeyRoute
   '/api/integrations/gmail/callback': typeof ApiIntegrationsGmailCallbackRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
@@ -472,6 +479,7 @@ export interface FileRoutesByTo {
   '/api/love-notes': typeof ApiLoveNotesIndexRoute
   '/directories/vendors/$id': typeof AuthenticatedDirectoriesVendorsIdRoute
   '/directories/venues/$id': typeof AuthenticatedDirectoriesVenuesIdRoute
+  '/api/calendar/add/$key': typeof ApiCalendarAddKeyRoute
   '/api/calendar/feed/$key': typeof ApiCalendarFeedKeyRoute
   '/api/integrations/gmail/callback': typeof ApiIntegrationsGmailCallbackRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
@@ -532,6 +540,7 @@ export interface FileRoutesById {
   '/api/love-notes/': typeof ApiLoveNotesIndexRoute
   '/_authenticated/directories/vendors/$id': typeof AuthenticatedDirectoriesVendorsIdRoute
   '/_authenticated/directories/venues/$id': typeof AuthenticatedDirectoriesVenuesIdRoute
+  '/api/calendar/add/$key': typeof ApiCalendarAddKeyRoute
   '/api/calendar/feed/$key': typeof ApiCalendarFeedKeyRoute
   '/api/integrations/gmail/callback': typeof ApiIntegrationsGmailCallbackRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
@@ -592,6 +601,7 @@ export interface FileRouteTypes {
     | '/api/love-notes/'
     | '/directories/vendors/$id'
     | '/directories/venues/$id'
+    | '/api/calendar/add/$key'
     | '/api/calendar/feed/$key'
     | '/api/integrations/gmail/callback'
     | '/api/integrations/google/callback'
@@ -647,6 +657,7 @@ export interface FileRouteTypes {
     | '/api/love-notes'
     | '/directories/vendors/$id'
     | '/directories/venues/$id'
+    | '/api/calendar/add/$key'
     | '/api/calendar/feed/$key'
     | '/api/integrations/gmail/callback'
     | '/api/integrations/google/callback'
@@ -706,6 +717,7 @@ export interface FileRouteTypes {
     | '/api/love-notes/'
     | '/_authenticated/directories/vendors/$id'
     | '/_authenticated/directories/venues/$id'
+    | '/api/calendar/add/$key'
     | '/api/calendar/feed/$key'
     | '/api/integrations/gmail/callback'
     | '/api/integrations/google/callback'
@@ -747,6 +759,7 @@ export interface RootRouteChildren {
   ApiLoveNotesFinishRoute: typeof ApiLoveNotesFinishRoute
   ApiSquareWebhookRoute: typeof ApiSquareWebhookRoute
   ApiLoveNotesIndexRoute: typeof ApiLoveNotesIndexRoute
+  ApiCalendarAddKeyRoute: typeof ApiCalendarAddKeyRoute
   ApiCalendarFeedKeyRoute: typeof ApiCalendarFeedKeyRoute
   ApiIntegrationsGmailCallbackRoute: typeof ApiIntegrationsGmailCallbackRoute
   ApiIntegrationsGoogleCallbackRoute: typeof ApiIntegrationsGoogleCallbackRoute
@@ -1126,6 +1139,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDirectoriesVenuesIdRouteImport
       parentRoute: typeof AuthenticatedDirectoriesVenuesRoute
     }
+    '/api/calendar/add/$key': {
+      id: '/api/calendar/add/$key'
+      path: '/api/calendar/add/$key'
+      fullPath: '/api/calendar/add/$key'
+      preLoaderRoute: typeof ApiCalendarAddKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/calendar/feed/$key': {
       id: '/api/calendar/feed/$key'
       path: '/api/calendar/feed/$key'
@@ -1280,6 +1300,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiLoveNotesFinishRoute: ApiLoveNotesFinishRoute,
   ApiSquareWebhookRoute: ApiSquareWebhookRoute,
   ApiLoveNotesIndexRoute: ApiLoveNotesIndexRoute,
+  ApiCalendarAddKeyRoute: ApiCalendarAddKeyRoute,
   ApiCalendarFeedKeyRoute: ApiCalendarFeedKeyRoute,
   ApiIntegrationsGmailCallbackRoute: ApiIntegrationsGmailCallbackRoute,
   ApiIntegrationsGoogleCallbackRoute: ApiIntegrationsGoogleCallbackRoute,

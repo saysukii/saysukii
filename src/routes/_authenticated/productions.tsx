@@ -57,8 +57,10 @@ function ProductionsPage() {
   }, [list.data, list.isError]);
 
   const rows = list.data ?? [];
-  const current = rows.filter((row) => row.status !== "wrapped" && row.team_open);
-  const done = rows.filter((row) => !(row.status !== "wrapped" && row.team_open));
+  // for an admin, a production in post-production is still running; the team stopped seeing it
+  const running = (row: Row) => row.status !== "wrapped" && (isAdmin || row.team_open);
+  const current = rows.filter(running);
+  const done = rows.filter((row) => !running(row));
 
   const row = (item: Row) => <ProductionListRow key={item.inquiry_id} item={item} />;
 

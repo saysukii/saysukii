@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   googleCalendarLink,
   googleSubscribeLink,
+  onAppleDevice,
   packShifts,
   type CalendarShift,
 } from "@/lib/shift-calendar";
@@ -30,27 +31,50 @@ function when(event: CalendarShift) {
 }
 
 /**
- * Shifts onto google calendar, for the page an earlier schedule email links to: every shift at once,
- * as a calendar google adds in one tap, or each day on its own.
+ * Shifts onto a calendar, for the page an earlier schedule email links to: on an iphone, ipad, or
+ * mac, every shift at once onto its own calendar; anywhere else, onto google calendar, all at once
+ * or a day at a time.
  */
 export function ShiftButtons({ shifts }: { shifts: CalendarShift[] }) {
-  // google fetches the shifts from the studio itself, so it needs the studio's whole address
-  const [origin, setOrigin] = useState("");
-  useEffect(() => setOrigin(window.location.origin), []);
+  // known once the page is open: the studio's whole address, which google fetches the shifts from,
+  // and whether this device has apple's calendar
+  const [device, setDevice] = useState<{ origin: string; apple: boolean } | null>(null);
+  useEffect(
+    () => setDevice({ origin: window.location.origin, apple: onAppleDevice(navigator.userAgent) }),
+    [],
+  );
   if (!shifts.length) return null;
   const many = shifts.length > 1;
+  const file = `/api/calendar/shifts?s=${packShifts(shifts)}`;
+  const label = many ? `add all ${shifts.length} shifts` : "add this shift";
+  if (device?.apple) {
+    return (
+      <div className="cal-choices">
+        <div className="cal-choice">
+          <p className="cal-choice-name">your calendar</p>
+          {/* the calendar app opens with every shift, ready to add */}
+          <a className="cal-choice-go" href={file}>
+            {label}
+          </a>
+        </div>
+        <p className="cal-choices-note">
+          each shift goes on as <b>{shifts[0]!.title}</b>, at its address.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="cal-choices">
       <div className="cal-choice">
         <p className="cal-choice-name">google calendar</p>
-        {origin ? (
+        {device ? (
           <a
             className="cal-choice-go"
-            href={googleSubscribeLink(`${origin}/api/calendar/shifts?s=${packShifts(shifts)}`)}
+            href={googleSubscribeLink(`${device.origin}${file}`)}
             target="_blank"
             rel="noreferrer"
           >
-            {many ? `add all ${shifts.length} shifts` : "add this shift"}
+            {label}
           </a>
         ) : null}
       </div>

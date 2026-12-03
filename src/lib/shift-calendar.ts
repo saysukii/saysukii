@@ -148,6 +148,25 @@ export function googleSubscribeLink(feedUrl: string) {
   return `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
 }
 
+/**
+ * whether this is an iphone, ipad, or mac, whose own calendar app takes a calendar link directly.
+ * an ipad says it's a mac, and only a touch screen tells them apart, which doesn't matter here.
+ */
+export function onAppleDevice(userAgent: string) {
+  return /iPhone|iPad|iPod|Macintosh/i.test(userAgent);
+}
+
+/**
+ * where "add to calendar" goes for someone's calendar feed, on this device: on an apple device, its
+ * own calendar app, which asks once and then keeps the shifts up to date; anywhere else, google
+ * calendar's page for adding it, on the web
+ */
+export function calendarAddLink(feedUrl: string, userAgent: string) {
+  return onAppleDevice(userAgent)
+    ? { href: feedUrl.replace(/^https?:\/\//, "webcal://"), app: "apple" as const }
+    : { href: googleSubscribeLink(feedUrl), app: "google" as const };
+}
+
 /** the page that adds these shifts to any calendar */
 export function addToCalendarLink(origin: string, events: CalendarShift[]) {
   return `${origin.replace(/\/$/, "")}/add-to-calendar?s=${packShifts(events)}`;

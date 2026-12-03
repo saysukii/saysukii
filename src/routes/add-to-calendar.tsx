@@ -5,8 +5,9 @@ import { Wordmark } from "@/components/portal/bits";
 import { ShiftButtons } from "@/components/production/AddToCalendar";
 import { unpackShifts } from "@/lib/shift-calendar";
 
-// add your shifts to google calendar: the link in an earlier schedule email opens here (newer
-// emails go straight to google). everything shown comes from the link itself.
+// add your shifts to your calendar: the link in an earlier schedule email opens here (newer emails
+// go straight to the calendar). an apple device adds them to its own calendar, anything else to
+// google calendar. everything shown comes from the link itself.
 export const Route = createFileRoute("/add-to-calendar")({
   validateSearch: z.object({ s: z.string().optional() }),
   head: () => ({

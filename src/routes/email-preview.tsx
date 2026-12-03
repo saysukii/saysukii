@@ -61,10 +61,9 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
       detailsHtml,
       takenOffHtml,
     } = await import("@/lib/os/production-email");
-    // "add to google calendar": google's page that adds a sample person's calendar of shifts
-    const { googleSubscribeLink } = await import("@/lib/shift-calendar");
+    // "add to your calendar": the studio's link that sends each device on to its own calendar
     const calendarLink = (list: unknown[]) =>
-      list.length ? googleSubscribeLink(`${origin}/api/calendar/feed/sample.ics`) : null;
+      list.length ? `${origin}/api/calendar/add/sample` : null;
     const ninaShifts = [
       { day: "2026-12-06", starts: "14:00", ends: "22:00", location: "studio" },
       { day: "2026-12-07", starts: "19:00", ends: "23:00", location: "studio" },
