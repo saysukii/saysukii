@@ -89,6 +89,15 @@ export function ProductionWeek({ tabs }: { tabs: ReactNode }) {
   const weekDays = Array.from({ length: 7 }, (_, index) => addDays(week, index));
   const onDay = (day: string) =>
     productions.filter((row) => row.days.some((entry) => entry.day === day));
+  /**
+   * what someone can be put on, on a day: the productions with a day there, or, on any other day
+   * (one before or between production days, or one already past, to back-date), every production
+   * with a team
+   */
+  const addable = (day: string) => {
+    const on = onDay(day).filter((row) => row.has_team);
+    return on.length ? on : productions.filter((row) => row.has_team);
+  };
 
   const weekShifts = shifts.filter((shift) => weekDays.includes(shift.day));
   // everyone active, and anyone inactive still on the week; those working it first
@@ -165,7 +174,7 @@ export function ProductionWeek({ tabs }: { tabs: ReactNode }) {
 
   /** a person's empty day on the roster: straight to the shift when one production runs */
   function addFor(profileId: string, day: string) {
-    const running = onDay(day).filter((row) => row.has_team);
+    const running = addable(day);
     if (!running.length) return;
     if (running.length === 1) {
       void openShift(running[0]!.inquiry_id, { profile_id: profileId, days: [day] });
@@ -254,7 +263,7 @@ export function ProductionWeek({ tabs }: { tabs: ReactNode }) {
               pick={rosterPick}
               opening={opening}
               style={style}
-              onDay={onDay}
+              addable={addable}
               onOpen={(shift) => void openShift(shift.inquiry_id, {}, shift.id)}
               onAdd={addFor}
               onPick={(inquiryId, profileId, day) =>
@@ -330,7 +339,7 @@ function RosterWeek({
   pick,
   opening,
   style,
-  onDay,
+  addable,
   onOpen,
   onAdd,
   onPick,
@@ -346,7 +355,7 @@ function RosterWeek({
   pick: { profileId: string; day: string } | null;
   opening: boolean;
   style: (inquiryId: string) => CSSProperties;
-  onDay: (day: string) => StudioScheduleProduction[];
+  addable: (day: string) => StudioScheduleProduction[];
   onOpen: (shift: StudioShift) => void;
   onAdd: (profileId: string, day: string) => void;
   onPick: (inquiryId: string, profileId: string, day: string) => void;
@@ -387,7 +396,7 @@ function RosterWeek({
                     const onIt = theirs
                       .filter((shift) => shift.day === day)
                       .sort((a, b) => a.starts.localeCompare(b.starts));
-                    const canAdd = person.active && onDay(day).some((row) => row.has_team);
+                    const canAdd = person.active && addable(day).length > 0;
                     const picking = pick?.profileId === person.id && pick.day === day;
                     return (
                       <td key={day}>
@@ -419,20 +428,18 @@ function RosterWeek({
                             role="group"
                             aria-label="which production"
                           >
-                            {onDay(day)
-                              .filter((row) => row.has_team)
-                              .map((row) => (
-                                <button
-                                  key={row.inquiry_id}
-                                  type="button"
-                                  className="studio-crew-pick-one"
-                                  style={style(row.inquiry_id)}
-                                  disabled={opening}
-                                  onClick={() => onPick(row.inquiry_id, person.id, day)}
-                                >
-                                  {shortProjectName(row.project_name).toLowerCase()}
-                                </button>
-                              ))}
+                            {addable(day).map((row) => (
+                              <button
+                                key={row.inquiry_id}
+                                type="button"
+                                className="studio-crew-pick-one"
+                                style={style(row.inquiry_id)}
+                                disabled={opening}
+                                onClick={() => onPick(row.inquiry_id, person.id, day)}
+                              >
+                                {shortProjectName(row.project_name).toLowerCase()}
+                              </button>
+                            ))}
                             <button
                               type="button"
                               className="studio-crew-pick-off"
