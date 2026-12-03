@@ -15986,25 +15986,26 @@ a.studio-kicker:hover {
   height: 8px;
 }
 
+/* the open flower reaches as far up as down, so it sits on its own center */
 .studio-loader.is-bloom i:nth-child(1) {
   --x: 0px;
-  --y: -12px;
+  --y: -11px;
 }
 .studio-loader.is-bloom i:nth-child(2) {
   --x: 11px;
-  --y: -4px;
+  --y: -3px;
 }
 .studio-loader.is-bloom i:nth-child(3) {
   --x: 7px;
-  --y: 10px;
+  --y: 11px;
 }
 .studio-loader.is-bloom i:nth-child(4) {
   --x: -7px;
-  --y: 10px;
+  --y: 11px;
 }
 .studio-loader.is-bloom i:nth-child(5) {
   --x: -11px;
-  --y: -4px;
+  --y: -3px;
 }
 
 .studio-loader.is-page {
@@ -16125,6 +16126,22 @@ a.studio-kicker:hover {
   display: grid;
   min-height: calc(68vh / var(--studio-vz, 1));
   place-items: center;
+}
+
+/*
+ * a page's wait sits in the middle of the screen itself, like the login bloom, rather than the
+ * middle of the page under the header and beside the menu, so it's centered on every device
+ */
+.studio-bloom-wait:not(.is-compact) {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  width: auto;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
 }
 
 .studio-bloom-wait.is-compact {
