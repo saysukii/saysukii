@@ -11,12 +11,14 @@ export type CalendarShift = {
   location: string;
   /** the hours and where, and the production's link */
   details: string;
+  /** the shift's own id, so a feed that changes keeps each shift as one event */
+  id?: string;
 };
 
 /** a shift, its production, and where it is, as a calendar event */
 export function calendarShift(input: {
   projectName: string;
-  shift: { day: string; starts: string; ends: string; location: string };
+  shift: { id?: string; day: string; starts: string; ends: string; location: string };
   address?: string | null;
   url?: string | null;
 }): CalendarShift | null {
@@ -41,6 +43,7 @@ export function calendarShift(input: {
     ]
       .filter(Boolean)
       .join("\n"),
+    ...(shift.id ? { id: shift.id } : {}),
   };
 }
 
@@ -68,18 +71,29 @@ function icsText(value: string) {
     .replace(/([,;])/g, "\\$1");
 }
 
-/** shifts as one calendar file, which apple calendar and outlook add all at once */
-export function icsFile(events: CalendarShift[], now = new Date()) {
+/**
+ * shifts as one calendar file. with a name, it's a calendar someone subscribes to: google adds it
+ * as its own calendar and looks again on its own, so shifts added or changed later show up there
+ */
+export function icsFile(events: CalendarShift[], now = new Date(), name?: string) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Say Sukii//Studio//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
+    ...(name
+      ? [
+          `X-WR-CALNAME:${icsText(name)}`,
+          "X-WR-TIMEZONE:America/New_York",
+          "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+          "X-PUBLISHED-TTL:PT1H",
+        ]
+      : []),
     ...events.flatMap((event) => [
       "BEGIN:VEVENT",
       // the same shift, added twice, stays one event
-      `UID:${stamp(event.start)}-${event.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}@saysukii.com`,
+      `UID:${event.id ?? `${stamp(event.start)}-${event.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}@saysukii.com`,
       `DTSTAMP:${stamp(now.toISOString())}`,
       `DTSTART:${stamp(event.start)}`,
       `DTEND:${stamp(event.end)}`,
@@ -123,6 +137,15 @@ export function unpackShifts(packed: string | null | undefined): CalendarShift[]
   } catch {
     return [];
   }
+}
+
+/**
+ * google calendar's own "add this calendar" page, for someone's calendar feed: one tap adds every
+ * shift, and google keeps it up to date from then on
+ */
+export function googleSubscribeLink(feedUrl: string) {
+  const webcal = feedUrl.replace(/^https?:\/\//, "webcal://");
+  return `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
 }
 
 /** the page that adds these shifts to any calendar */

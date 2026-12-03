@@ -692,7 +692,7 @@ export const listStudioSchedule = createServerFn({ method: "GET" })
 export const listMyProductions = createServerFn({ method: "GET" })
   .middleware([requireStudioAuth])
   .handler(async ({ context }) => {
-    const { supabaseAdmin, memberProductions } = await server();
+    const { supabaseAdmin, memberProductions, appOrigin } = await server();
     const [productions, rates] = await Promise.all([
       memberProductions(supabaseAdmin, context.profile.id),
       // their own rates, and only theirs, so they can see what their hours come to
@@ -701,8 +701,11 @@ export const listMyProductions = createServerFn({ method: "GET" })
         .select("inquiry_id, cents, per")
         .eq("profile_id", context.profile.id),
     ]);
+    const { googleCalendarFor } = await import("@/lib/os/calendar-feed.server");
     return {
       productions,
+      /** google calendar's page that adds every shift of theirs, and keeps them up to date */
+      googleCalendar: googleCalendarFor(appOrigin(), context.profile.id),
       // by production, since each one sets its own
       rates: rateMap(
         (rates.data ?? []).map((row) => ({

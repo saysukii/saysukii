@@ -4,7 +4,6 @@ import { CalendarPlus, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { BloomWait, releaseLoginBloom } from "@/components/portal/StudioLoader";
-import { ShiftButtons } from "@/components/production/AddToCalendar";
 import { EventFacts } from "@/components/production/EventFacts";
 import type { ProductionShiftRow } from "@/integrations/supabase/types";
 import {
@@ -20,7 +19,6 @@ import {
 } from "@/lib/os/production";
 import { formatMoneyExact } from "@/lib/money";
 import { useProductionApi } from "@/lib/production-api";
-import { calendarShift } from "@/lib/shift-calendar";
 import { cn } from "@/lib/utils";
 
 const slugOf = (path: string) => path.split("/").pop() ?? "";
@@ -33,15 +31,8 @@ export function MemberSchedule() {
   const api = useProductionApi();
   const mine = useQuery({ queryKey: ["os", "my-productions"], queryFn: () => api.mine() });
   const today = studioToday();
-  // which productions have "add to calendar" open
-  const [calendarOpen, setCalendarOpen] = useState<Set<string>>(() => new Set());
-  const toggleCalendar = (id: string) =>
-    setCalendarOpen((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // google calendar's page that adds every shift of theirs in one tap, and keeps them current
+  const googleCalendar = mine.data?.googleCalendar ?? null;
 
   useEffect(() => {
     if (mine.data || mine.isError) releaseLoginBloom();
@@ -142,22 +133,8 @@ export function MemberSchedule() {
             0,
           );
           const rate = rates[production.inquiry_id];
-          // their shifts still to come, ready for their own calendar
-          const calendar = theirs
-            .filter((shift) => shift.day >= today)
-            .flatMap((shift) => {
-              const event = calendarShift({
-                projectName: production.project_name,
-                shift,
-                address: shiftAddress(shift.location, {
-                  studioAddress: production.studio_address,
-                  venue: production.venue,
-                  venueAddress: production.address,
-                }),
-                url: `${window.location.origin}${production.path}`,
-              });
-              return event ? [event] : [];
-            });
+          // with shifts still to come, they can put them on their own calendar
+          const upcoming = theirs.some((shift) => shift.day >= today);
           return (
             <section key={production.inquiry_id} className="studio-module studio-my-event">
               <div className="studio-my-event-head">
@@ -191,29 +168,21 @@ export function MemberSchedule() {
                       {formatMoneyExact(ratePay(rate, hours) ?? 0)}
                     </small>
                   ) : null}
-                  {calendar.length ? (
-                    <button
-                      type="button"
-                      aria-expanded={calendarOpen.has(production.inquiry_id)}
-                      className={cn(
-                        "studio-my-calendar",
-                        calendarOpen.has(production.inquiry_id) && "is-on",
-                      )}
-                      onClick={() => toggleCalendar(production.inquiry_id)}
+                  {upcoming && googleCalendar ? (
+                    <a
+                      className="studio-my-calendar"
+                      href={googleCalendar}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="adds every shift of yours, and keeps them up to date"
                     >
                       <CalendarPlus aria-hidden="true" strokeWidth={1.5} />
-                      add to calendar
-                    </button>
+                      add to google calendar
+                    </a>
                   ) : null}
                 </span>
               </div>
               <ol className="studio-my-shifts">{theirs.map((shift) => row(shift))}</ol>
-              {/* opens right under their shifts, so nothing covers the page */}
-              {calendarOpen.has(production.inquiry_id) && calendar.length ? (
-                <div className="studio-my-calendar-open">
-                  <ShiftButtons shifts={calendar} />
-                </div>
-              ) : null}
             </section>
           );
         })}

@@ -24,7 +24,7 @@ export function teamInviteHtml(input: {
   projectName?: string | null;
   /** their shifts on that production, so they know when they're on before they've joined */
   shifts?: Array<{ day: string; starts: string; ends: string; location: string }>;
-  /** the page that adds those shifts to their own calendar */
+  /** google calendar's page that adds their shifts to their own calendar */
   calendarUrl?: string | null;
   origin?: string;
 }) {
@@ -49,7 +49,7 @@ export function teamInviteHtml(input: {
     ].join("\n\n"),
     ...(input.shifts?.length ? { facts: scheduleFacts(input.shifts) } : {}),
     ...(input.shifts?.length && input.calendarUrl
-      ? { factsLink: { label: "add these to your calendar", url: input.calendarUrl } }
+      ? { factsLink: { label: "add to google calendar", url: input.calendarUrl } }
       : {}),
     button: { label: "create your account", url: input.link },
     note: "not expecting this? you can let it be. nothing happens until the link is opened.",
@@ -112,7 +112,7 @@ export type ScheduleLetter = {
   given?: string | null;
   sharedBy?: string | null;
   shifts: Array<{ day: string; starts: string; ends: string; location: string }>;
-  /** the page that adds their shifts to their own calendar */
+  /** google calendar's page that adds their shifts to their own calendar */
   calendarUrl?: string | null;
   url: string;
   origin?: string;
@@ -136,7 +136,7 @@ export function scheduleLetterHtml(letter: ScheduleLetter) {
     body: `${given ? `hi ${given}, ` : ""}${from} shared {i}${letter.projectName}{/i} with you.`,
     facts: scheduleFacts(letter.shifts),
     ...(letter.calendarUrl && letter.shifts.length
-      ? { factsLink: { label: "add these to your calendar", url: letter.calendarUrl } }
+      ? { factsLink: { label: "add to google calendar", url: letter.calendarUrl } }
       : {}),
     button: { label: "open the production", url: letter.url },
     note: "your shifts are always on the today page in the studio.",

@@ -1,4 +1,11 @@
-import { googleCalendarLink, packShifts, type CalendarShift } from "@/lib/shift-calendar";
+import { useEffect, useState } from "react";
+
+import {
+  googleCalendarLink,
+  googleSubscribeLink,
+  packShifts,
+  type CalendarShift,
+} from "@/lib/shift-calendar";
 
 /** "sun 12/6", "10a–6p", in the studio's time */
 function when(event: CalendarShift) {
@@ -23,28 +30,32 @@ function when(event: CalendarShift) {
 }
 
 /**
- * The two ways to put shifts on a calendar, side by side: apple calendar or outlook take every shift
- * at once; google takes one at a time, so each day is its own small button. Shared by a member's
- * schedule and the page a schedule email links to.
+ * Shifts onto google calendar, for the page an earlier schedule email links to: every shift at once,
+ * as a calendar google adds in one tap, or each day on its own.
  */
 export function ShiftButtons({ shifts }: { shifts: CalendarShift[] }) {
+  // google fetches the shifts from the studio itself, so it needs the studio's whole address
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
   if (!shifts.length) return null;
   const many = shifts.length > 1;
   return (
     <div className="cal-choices">
       <div className="cal-choice">
-        <p className="cal-choice-name">
-          apple calendar <span>·</span> outlook
-        </p>
-        <a className="cal-choice-go" href={`/api/calendar/shifts?s=${packShifts(shifts)}`}>
-          {many ? `add all ${shifts.length} shifts` : "add this shift"}
-        </a>
+        <p className="cal-choice-name">google calendar</p>
+        {origin ? (
+          <a
+            className="cal-choice-go"
+            href={googleSubscribeLink(`${origin}/api/calendar/shifts?s=${packShifts(shifts)}`)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {many ? `add all ${shifts.length} shifts` : "add this shift"}
+          </a>
+        ) : null}
       </div>
       <div className="cal-choice">
-        <p className="cal-choice-name">
-          google calendar
-          {many ? <small>one shift at a time</small> : null}
-        </p>
+        <p className="cal-choice-name">or one day at a time</p>
         <span className="cal-choice-days">
           {shifts.map((event) => {
             const { day, hours } = when(event);

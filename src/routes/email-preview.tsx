@@ -61,28 +61,10 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
       detailsHtml,
       takenOffHtml,
     } = await import("@/lib/os/production-email");
-    // the "add these to your calendar" link, made from the sample shifts like the real one
-    const { addToCalendarLink, calendarShift } = await import("@/lib/shift-calendar");
-    const calendarLink = (
-      list: Array<{ day: string; starts: string; ends: string; location: string }>,
-    ) =>
-      addToCalendarLink(
-        origin,
-        list.flatMap((item) => {
-          const event = calendarShift({
-            projectName: "Lumen Studio: Live + Labs",
-            shift: item,
-            address:
-              item.location === "studio"
-                ? "Zero Empty Spaces, 800 Silks Run, Suite 1307, Hallandale Beach, FL 33009"
-                : item.location === "Pérez Art Museum Miami"
-                  ? "1103 Biscayne Blvd, Miami, FL 33132"
-                  : null,
-            url: `${origin}/production/lumen-studio-live-labs`,
-          });
-          return event ? [event] : [];
-        }),
-      );
+    // "add to google calendar": google's page that adds a sample person's calendar of shifts
+    const { googleSubscribeLink } = await import("@/lib/shift-calendar");
+    const calendarLink = (list: unknown[]) =>
+      list.length ? googleSubscribeLink(`${origin}/api/calendar/feed/sample.ics`) : null;
     const ninaShifts = [
       { day: "2026-12-06", starts: "14:00", ends: "22:00", location: "studio" },
       { day: "2026-12-07", starts: "19:00", ends: "23:00", location: "studio" },

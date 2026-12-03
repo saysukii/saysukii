@@ -26370,6 +26370,7 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   font: inherit;
   font-size: 12px;
   font-weight: 300;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -26382,17 +26383,7 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   height: 13px;
 }
 
-
-.studio-my-calendar.is-on {
-  background: #ffdbdb;
-}
-
-/* the two ways onto a calendar, side by side: apple or outlook all at once, google a day at a time */
-.studio-my-calendar-open {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(36, 34, 31, 0.08);
-}
+/* google calendar: every shift at once, or a day at a time */
 
 .cal-choices {
   display: grid;

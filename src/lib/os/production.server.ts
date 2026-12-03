@@ -10,7 +10,6 @@ import type {
   ProductionTaskRow,
 } from "@/integrations/supabase/types";
 import { appFileLink, FILE_LINK_SECONDS } from "@/lib/app-file-link";
-import { addToCalendarLink, calendarShift } from "@/lib/shift-calendar";
 import { hasAccess } from "@/lib/os/access";
 import { inquiryHoldDates } from "@/lib/os/inquiry-holds";
 import {
@@ -773,7 +772,7 @@ export async function memberProductions(admin: Db, profileId: string) {
     .sort((a, b) => (a.first ?? "9").localeCompare(b.first ?? "9"));
 }
 
-function appOrigin() {
+export function appOrigin() {
   return (process.env["APP_URL"] ?? "http://localhost:8080").replace(/\/$/, "");
 }
 
@@ -1018,25 +1017,11 @@ export async function shareProduction(
   let invited = 0;
   // schedules emailed to members already in the studio
   let emailed = 0;
-  // each person's shifts as calendar events, for the "add these to your calendar" in their email
-  const calendarFor = (
-    list: Array<{ day: string; starts: string; ends: string; location: string }>,
-  ) => {
-    const events = list.flatMap((shift) => {
-      const event = calendarShift({
-        projectName: name,
-        shift,
-        address: shiftAddress(shift.location, {
-          studioAddress: details.studioAddress,
-          venue: details.venue,
-          venueAddress: details.venueAddress,
-        }),
-        url: `${origin}${path}`,
-      });
-      return event ? [event] : [];
-    });
-    return events.length ? addToCalendarLink(origin, events) : null;
-  };
+  // "add to google calendar" in their email: google's page that adds their own calendar of shifts,
+  // which keeps itself up to date
+  const { googleCalendarFor } = await import("@/lib/os/calendar-feed.server");
+  const calendarFor = (personId: string, list: unknown[]) =>
+    list.length ? googleCalendarFor(origin, personId) : null;
   for (const person of profiles.data ?? []) {
     // someone turned off since they were scheduled hears nothing until they're turned back on
     if (!person.active) continue;
@@ -1079,7 +1064,7 @@ export async function shareProduction(
           given: person.added_name || person.full_name || null,
           projectName: name,
           shifts: theirShifts,
-          calendarUrl: calendarFor(theirShifts),
+          calendarUrl: calendarFor(person.id, theirShifts),
           origin,
         }),
       });
@@ -1132,7 +1117,7 @@ export async function shareProduction(
               given,
               sharedBy: sharedBy.full_name,
               shifts: current,
-              calendarUrl: calendarFor(current),
+              calendarUrl: calendarFor(person.id, current),
               url,
               origin,
             };
