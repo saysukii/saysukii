@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouteContext } from "@tanstack/react-router";
+import { Link, useNavigate, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
@@ -82,6 +82,17 @@ import {
   type StatementOfWork,
 } from "@/lib/floral-agreement";
 import { invoiceTitle } from "@/lib/invoice-title";
+import {
+  CONCIERGE_EVENT_TYPE,
+  CONCIERGE_LABEL,
+  CONCIERGE_LETTER,
+  CONCIERGE_PAPER,
+  CONCIERGE_STATEMENT,
+  conciergeCanSplit,
+  CONCIERGE_SPLIT_DAYS,
+  conciergeDetails,
+} from "@/lib/concierge";
+import { ConciergeDetailsFields } from "@/components/inquiry/lead/concierge-details";
 import {
   dollarsToCents,
   ensureProposalLink,
@@ -295,29 +306,43 @@ function RecordHello({
  * The event's own name, under the client's: what the job is called, so it carries over as the
  * production's name when it's booked. Saved when you click away.
  */
-function EventName({
+/**
+ * The record's title: the client's name until the studio names the job. Typing here names this
+ * inquiry (and its production), never the client: their details stay as they are.
+ */
+function RecordTitle({
   value,
-  placeholder,
+  clientName,
   onSave,
 }: {
+  /** the job's own name, when it has one */
   value: string;
-  placeholder: string;
+  clientName: string;
   onSave: (next: string) => void;
 }) {
-  const [draft, setDraft] = useState(value);
+  const shown = value.trim() || clientName;
+  const [draft, setDraft] = useState(shown);
   return (
-    <label className="studio-event-name">
-      <span className="sr-only">event name</span>
+    <label className="studio-record-title">
+      <span className="sr-only">name this inquiry</span>
       <input
         value={draft}
         maxLength={120}
-        placeholder={placeholder}
+        placeholder={clientName || "name this inquiry"}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
-          if (draft.trim() !== value.trim()) onSave(draft.trim());
+          const next = draft.trim();
+          // left empty, or back to the client's name: it follows the client's name again
+          const named = next && next !== clientName.trim() ? next : "";
+          if (!named) setDraft(clientName);
+          if (named !== value.trim()) onSave(named);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            setDraft(shown);
+            event.currentTarget.blur();
+          }
         }}
       />
     </label>
@@ -335,7 +360,7 @@ function RecordMast({
   date: string;
   time: string;
   place: string;
-  /** under the client's name: the event's own name */
+  /** under the title */
   below?: ReactNode;
 }) {
   const when = [date, time].filter(Boolean).join(" · ");
@@ -395,7 +420,14 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const [clientFormOpen, setClientFormOpen] = useState(false);
   const [clientForm, setClientForm] = useState({ name: "", email: "", phone: "" });
   const mailScroll = useRef<HTMLDivElement>(null);
-  const [focus, setFocus] = useState<Focus>("conversation");
+  // "#proposal" on the address opens the proposal tab, as the what's new tour does
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const [focus, setFocus] = useState<Focus>(() =>
+    hash === "proposal" ? "proposal" : "conversation",
+  );
+  useEffect(() => {
+    if (hash === "proposal") setFocus("proposal");
+  }, [hash, id]);
   const channel: "email" | "note" = surface === "notes" || surface === "rail" ? "note" : "email";
   const [activityTab, setActivityTab] = useState<"messages" | "notes">("messages");
   const [draft, setDraft] = useState("");
@@ -609,8 +641,14 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
 
   useEffect(() => {
     if (!data?.slug || data.slug === id) return;
-    void navigate({ to: "/pipeline/$id", params: { id: data.slug }, replace: true });
-  }, [data?.slug, id, navigate]);
+    // the tab asked for on the address ("#proposal") comes along to the named address
+    void navigate({
+      to: "/pipeline/$id",
+      params: { id: data.slug },
+      replace: true,
+      ...(hash ? { hash } : {}),
+    });
+  }, [data?.slug, id, navigate, hash]);
 
   useEffect(() => {
     if (!data || typeof window === "undefined") return;
@@ -688,6 +726,26 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
       : [formatDateNumeric(data.inquiry.event_date), inquiryTime(data.inquiry.message)]
           .filter(Boolean)
           .join(" · ");
+    // floral concierge books by the month from its start date, as an agreement and invoice unless
+    // the studio adds a proposal
+    if (data.inquiry.event_type === CONCIERGE_EVENT_TYPE && !saved?.service) {
+      // floral concierge starts on pay in full; 50 / 50 is a tap away
+      if (!saved) setProposalPay("full");
+      setWork(
+        statementOfWork({
+          ...saved,
+          flowers: saved?.flowers || "floral concierge",
+          occasion: CONCIERGE_LABEL,
+          venue: saved?.venue || data.inquiry.venue_text || "",
+          service: "concierge",
+          startDate: data.inquiry.event_date ?? undefined,
+          agreementOnly: !saved,
+          // account type and frequency start unset: the studio chooses them
+          details: conciergeDetails(),
+        }),
+      );
+      return;
+    }
     setWork(
       saved
         ? statementOfWork(saved)
@@ -699,6 +757,13 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
           }),
     );
   }, [data]);
+
+  // floral concierge is saved as pay in full: with a $1,000+ month, the client can pick 50 / 50
+  // on the invoice
+  useEffect(() => {
+    if (data?.inquiry.event_type === CONCIERGE_EVENT_TYPE && proposalPay !== "full")
+      setProposalPay("full");
+  }, [data, proposalPay]);
 
   useEffect(() => {
     if (!workSeeded.current) return;
@@ -1282,6 +1347,13 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
 
   const { inquiry, client, files, gmailConnected, source_message } = data;
   clearLeadRetry(id);
+  // floral concierge: a monthly service, sent as an agreement and invoice, with a proposal when added
+  const concierge = inquiry.event_type === CONCIERGE_EVENT_TYPE;
+  const agreementOnly = concierge && Boolean(work.agreementOnly);
+  // the letter that goes with it: the proposal letter, or for an agreement alone, its own
+  const sendTemplate = agreementOnly
+    ? { ...proposalTemplate, ...CONCIERGE_LETTER }
+    : proposalTemplate;
   const sentInvoices: SentInvoice[] = [
     ...previewInvoices,
     ...("invoices" in data && Array.isArray(data.invoices) ? (data.invoices as SentInvoice[]) : []),
@@ -1536,6 +1608,62 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     return href;
   }
 
+  /** Floral concierge without a proposal: the agreement and invoice are kept with no pdf. */
+  async function saveAgreementOnly(
+    totalCents: number,
+    depositPercent: number,
+    statement: StatementOfWork,
+    courtesyCents = 0,
+  ) {
+    if (devPreview) {
+      const saved = savePreviewProposal({
+        inquiryId,
+        clientName: client?.name ?? "Client",
+        eventDate: statement.startDate ?? inquiry.event_date,
+        venueText: statement.venue || inquiry.venue_text,
+        eventLabel: CONCIERGE_LABEL,
+        totalCents,
+        courtesyCents,
+        cardFee: proposalFee,
+        depositPercent,
+        pdfDataUrl: "",
+        work: statement,
+      });
+      updatePreviewProposalTerms(
+        saved.token,
+        totalCents,
+        depositPercent,
+        statement,
+        courtesyCents,
+        proposalFee,
+        {
+          label: proposalDiscountFields.discount_label,
+          percent: proposalDiscountFields.discount_percent,
+        },
+      );
+      const href = proposalLink(proposalOrigin(), proposalSlug(saved.clientName));
+      proposalKey.current = saved.token;
+      setProposalHref(href);
+      return href;
+    }
+    const result = await importProposal({
+      data: {
+        inquiry_id: inquiryId,
+        total_cents: totalCents,
+        courtesy_cents: courtesyCents,
+        card_fee: proposalFee,
+        ...proposalDiscountFields,
+        deposit_percent: depositPercent,
+        statement,
+      },
+    });
+    const href = proposalLink(proposalOrigin(), result.slug);
+    proposalKey.current = result.token;
+    setProposalHref(href);
+    void queryClient.invalidateQueries({ queryKey: ["os", "inquiry-workspace", id] });
+    return href;
+  }
+
   keepProposal.current = () => {
     if (savingProposal.current) return;
     const stored = data?.proposals.find(
@@ -1543,9 +1671,11 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     );
     const pdfPath =
       (stored && typeof stored.pdf_path === "string" ? stored.pdf_path : "") || keptPdfPath.current;
-    if (!proposalFile && !pdfPath) return;
+    if (!proposalFile && !pdfPath && !agreementOnly) return;
     if (stored?.status === "accepted") return;
     const typed = dollarsToCents(proposalAmount);
+    // an agreement alone is kept once it has an amount to bill
+    if (agreementOnly && !typed) return;
     const courtesy = proposalDiscount(typed);
     const net = typed == null ? (stored?.total_cents ?? 0) : Math.max(0, typed - courtesy);
     if (typed != null && courtesy >= typed) return;
@@ -1554,6 +1684,10 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     proposalDirty.current = false;
     void (async () => {
       try {
+        if (agreementOnly) {
+          await saveAgreementOnly(net, deposit, work, courtesy);
+          return;
+        }
         if (proposalFile && proposalFile !== importedFile.current) {
           await importProposalFile(proposalFile, net, deposit, work, courtesy);
           return;
@@ -1612,7 +1746,10 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   }
 
   function proposalProblem() {
-    if (!proposalFile && !proposalHref) return "drop the proposal.";
+    if (concierge && !work.startDate) return "add the start date.";
+    if (!agreementOnly && !proposalFile && !proposalHref) return "drop the proposal.";
+    // switched from an agreement alone to one with a proposal: the pdf comes first
+    if (concierge && !agreementOnly && !proposalFile && !proposalName) return "drop the proposal.";
     const list = dollarsToCents(proposalAmount);
     const courtesy = proposalDiscount(list);
     if (!list) return "add the amount.";
@@ -1627,6 +1764,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     const courtesy = proposalDiscount(list);
     const cents = Math.max(0, list - courtesy);
     const deposit = proposalPay === "full" ? 100 : 50;
+    if (agreementOnly) return saveAgreementOnly(cents, deposit, work, courtesy);
     const fileChanged = Boolean(proposalFile && proposalFile !== importedFile.current);
     const stored = data?.proposals.find(
       (item) => "pdf_path" in item && typeof item.pdf_path === "string" && item.pdf_path,
@@ -1755,7 +1893,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   }
 
   async function emailProposal() {
-    const template = proposalTemplate;
+    const template = sendTemplate;
     setProposalBusy(true);
     setProposalError("");
     try {
@@ -1935,6 +2073,8 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         depositCents: signedRow.deposit_amount_cents,
         eventDate: signedRow.event_date ?? inquiry.event_date,
         cardFee: "card_fee" in signedRow && Boolean(signedRow.card_fee),
+        concierge,
+        agreementOnly,
       }
     : signedPreview?.signedAt && signedPreview.signedName?.startsWith("data:image")
       ? {
@@ -1951,10 +2091,14 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
           depositCents: signedPreview.depositCents,
           eventDate: signedPreview.eventDate,
           cardFee: Boolean(signedPreview.cardFee),
+          concierge,
+          agreementOnly,
         }
       : null;
+  // an agreement sent alone has no proposal to preview
+  const shownPacketKind = agreementOnly && packetKind === "proposal" ? "agreement" : packetKind;
   const proposalLetterBody = ensureProposalLink(
-    applyTemplate(proposalTemplate.body, client?.name, EVENT_LABEL[inquiry.event_type]),
+    applyTemplate(sendTemplate.body, client?.name, EVENT_LABEL[inquiry.event_type]),
     proposalHref || `${PROPOSAL_ORIGIN}/${proposalSlug(client?.name ?? "")}`,
   );
 
@@ -2032,7 +2176,14 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         <>
           <div className="studio-lead-top is-mast">
             <RecordMast
-              title={client?.name ? <PersonName name={client.name} /> : (client?.name ?? "client")}
+              title={
+                <RecordTitle
+                  key={inquiry.id}
+                  value={inquiry.event_name ?? ""}
+                  clientName={client?.name ?? "client"}
+                  onSave={(next) => saveMoment.mutate({ event_name: next })}
+                />
+              }
               date={
                 dateTbd
                   ? "date tbd"
@@ -2042,14 +2193,6 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               }
               time={dateTbd ? "" : time}
               place={place}
-              below={
-                <EventName
-                  key={inquiry.id}
-                  value={inquiry.event_name ?? ""}
-                  placeholder="name the event"
-                  onSave={(next) => saveMoment.mutate({ event_name: next })}
-                />
-              }
             />
 
             <div className="studio-lead-tags">
@@ -2664,7 +2807,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         <section className="studio-module studio-lead-offer">
           <p className="studio-home-label">
             <FileText aria-hidden="true" strokeWidth={1.5} />
-            proposal
+            {concierge ? CONCIERGE_LABEL : "proposal"}
           </p>
           {signedPacket ? (
             <SignedPacket
@@ -2729,57 +2872,74 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             sendRibbon
           ) : (
             <div className="studio-proposal-desk">
-              <div className="studio-proposal-drop">
-                <label
-                  className={cn(
-                    "studio-file-drop",
-                    proposalOver && "is-over",
-                    (proposalFile || proposalName) && "is-set",
-                  )}
-                  onDragEnter={(event) => {
-                    event.preventDefault();
-                    setProposalOver(true);
-                  }}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDragLeave={(event) => {
-                    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                    setProposalOver(false);
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    takeProposal(event.dataTransfer.files[0]);
-                  }}
-                >
-                  <Upload aria-hidden="true" strokeWidth={1.5} />
-                  {proposalName ? <b className="studio-proposal-file">{proposalName}</b> : null}
-                  <small>{proposalName ? "replace" : "or browse"}</small>
+              {concierge ? (
+                <label className="studio-fee-check is-wide" data-whats-new="concierge-proposal">
                   <input
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    className="sr-only"
+                    type="checkbox"
+                    checked={!agreementOnly}
                     onChange={(event) => {
-                      takeProposal(event.target.files?.[0]);
-                      event.target.value = "";
+                      proposalDirty.current = true;
+                      setWork((current) => ({ ...current, agreementOnly: !event.target.checked }));
                     }}
                   />
+                  <span>attach a proposal</span>
                 </label>
-                {profile.role === "admin" && (proposalName || proposalHref) ? (
-                  <button
-                    type="button"
-                    className="studio-proposal-clear"
-                    aria-label="clear this proposal"
-                    title="clear this proposal"
-                    disabled={clearOffer.isPending}
-                    onClick={() => setConfirmClear(true)}
+              ) : null}
+              {agreementOnly ? null : (
+                <div className="studio-proposal-drop">
+                  <label
+                    className={cn(
+                      "studio-file-drop",
+                      proposalOver && "is-over",
+                      (proposalFile || proposalName) && "is-set",
+                    )}
+                    onDragEnter={(event) => {
+                      event.preventDefault();
+                      setProposalOver(true);
+                    }}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDragLeave={(event) => {
+                      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                      setProposalOver(false);
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      takeProposal(event.dataTransfer.files[0]);
+                    }}
                   >
-                    <X aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
+                    <Upload aria-hidden="true" strokeWidth={1.5} />
+                    {proposalName ? <b className="studio-proposal-file">{proposalName}</b> : null}
+                    <small>{proposalName ? "replace" : "or browse"}</small>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="sr-only"
+                      onChange={(event) => {
+                        takeProposal(event.target.files?.[0]);
+                        event.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {profile.role === "admin" && (proposalName || proposalHref) ? (
+                    <button
+                      type="button"
+                      className="studio-proposal-clear"
+                      aria-label="clear this proposal"
+                      title="clear this proposal"
+                      disabled={clearOffer.isPending}
+                      onClick={() => setConfirmClear(true)}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              )}
               <div className="studio-proposal-terms is-cards">
                 <div className="studio-proposal-money">
                   <label className="studio-ask-field">
-                    <span className="studio-ask-label">amount</span>
+                    <span className="studio-ask-label">
+                      {concierge ? "monthly amount" : "amount"}
+                    </span>
                     <span className="studio-money">
                       <span aria-hidden="true">$</span>
                       <input
@@ -2807,58 +2967,91 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                     }}
                   />
                 </div>
-                <div className="studio-proposal-cards" role="group" aria-label="payment method">
+                {concierge ? (
+                  // floral concierge: the client picks on the invoice when the month is $1,000+
                   <div
-                    className={cn("studio-proposal-card", proposalPay === "deposit" && "is-on")}
-                    onClick={() => {
-                      proposalDirty.current = true;
-                      setProposalPay("deposit");
-                    }}
+                    className="studio-proposal-cards is-single"
+                    role="group"
+                    aria-label="payment"
                   >
-                    <button
-                      type="button"
-                      aria-pressed={proposalPay === "deposit"}
+                    <div className="studio-proposal-card is-on is-static">
+                      <span className="studio-proposal-card-title">
+                        <i className="studio-pill-dot" aria-hidden="true" />
+                        {conciergeCanSplit(proposalCents)
+                          ? "pay in full or 50 / 50, their choice"
+                          : "pay in full"}
+                      </span>
+                      <small>
+                        {conciergeCanSplit(proposalCents)
+                          ? `they choose on the invoice: ${formatMoneyExact(proposalCents ?? 0)}, or ${formatMoneyExact(Math.round((proposalCents ?? 0) / 2))} now and the rest ${CONCIERGE_SPLIT_DAYS} days after the start date`
+                          : "under $1,000 a month is paid in full. from $1,000, they can choose 50 / 50 on the invoice."}
+                      </small>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="studio-proposal-cards" role="group" aria-label="payment method">
+                    <div
+                      className={cn("studio-proposal-card", proposalPay === "deposit" && "is-on")}
                       onClick={() => {
                         proposalDirty.current = true;
                         setProposalPay("deposit");
                       }}
                     >
-                      {proposalPay === "deposit" ? (
-                        <i className="studio-pill-dot" aria-hidden="true" />
-                      ) : null}
-                      deposit
-                    </button>
-                    <small>
-                      {proposalCents
-                        ? formatMoneyExact(Math.round(proposalCents / 2))
-                        : "half the amount"}
-                    </small>
-                  </div>
-                  <div
-                    className={cn("studio-proposal-card", proposalPay === "full" && "is-on")}
-                    onClick={() => {
-                      proposalDirty.current = true;
-                      setProposalPay("full");
-                    }}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={proposalPay === "full"}
+                      <button
+                        type="button"
+                        aria-pressed={proposalPay === "deposit"}
+                        onClick={() => {
+                          proposalDirty.current = true;
+                          setProposalPay("deposit");
+                        }}
+                      >
+                        {proposalPay === "deposit" ? (
+                          <i className="studio-pill-dot" aria-hidden="true" />
+                        ) : null}
+                        {concierge ? "50 / 50" : "deposit"}
+                      </button>
+                      <small>
+                        {concierge
+                          ? proposalCents
+                            ? `${formatMoneyExact(Math.round(proposalCents / 2))} now, ${formatMoneyExact(proposalCents - Math.round(proposalCents / 2))} in ${CONCIERGE_SPLIT_DAYS} days`
+                            : `half now, half in ${CONCIERGE_SPLIT_DAYS} days`
+                          : proposalCents
+                            ? formatMoneyExact(Math.round(proposalCents / 2))
+                            : "half the amount"}
+                      </small>
+                    </div>
+                    <div
+                      className={cn("studio-proposal-card", proposalPay === "full" && "is-on")}
                       onClick={() => {
                         proposalDirty.current = true;
                         setProposalPay("full");
                       }}
                     >
-                      {proposalPay === "full" ? (
-                        <i className="studio-pill-dot" aria-hidden="true" />
-                      ) : null}
-                      pay in full
-                    </button>
-                    <small>
-                      {proposalCents ? formatMoneyExact(proposalCents) : "the whole amount"}
-                    </small>
+                      <button
+                        type="button"
+                        aria-pressed={proposalPay === "full"}
+                        onClick={() => {
+                          proposalDirty.current = true;
+                          setProposalPay("full");
+                        }}
+                      >
+                        {proposalPay === "full" ? (
+                          <i className="studio-pill-dot" aria-hidden="true" />
+                        ) : null}
+                        pay in full
+                      </button>
+                      <small>
+                        {concierge
+                          ? proposalCents
+                            ? formatMoneyExact(proposalCents)
+                            : "the whole month"
+                          : proposalCents
+                            ? formatMoneyExact(proposalCents)
+                            : "the whole amount"}
+                      </small>
+                    </div>
                   </div>
-                </div>
+                )}
                 <label className="studio-fee-check is-wide">
                   <input
                     type="checkbox"
@@ -2876,22 +3069,39 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                   </span>
                 </label>
                 <div className="studio-proposal-work">
-                  <p className="studio-home-label">statement of work</p>
-                  <div className="studio-ask-grid is-two">
-                    {STATEMENT_FIELDS.map((field) => (
-                      <label key={field.key} className="studio-ask-field">
-                        <span className="studio-ask-label">{field.label}</span>
-                        <input
-                          className="studio-textarea"
-                          value={work[field.key]}
-                          onChange={(event) => {
-                            proposalDirty.current = true;
-                            setWork((current) => ({ ...current, [field.key]: event.target.value }));
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
+                  <p className="studio-home-label">
+                    {concierge ? CONCIERGE_STATEMENT : "statement of work"}
+                  </p>
+                  {concierge ? (
+                    <ConciergeDetailsFields
+                      work={work}
+                      split={conciergeCanSplit(proposalCents) ? "choice" : false}
+                      monthly={proposalCents ? formatMoneyExact(proposalCents) : ""}
+                      onChange={(next) => {
+                        proposalDirty.current = true;
+                        setWork(next);
+                      }}
+                    />
+                  ) : (
+                    <div className="studio-ask-grid is-two">
+                      {STATEMENT_FIELDS.map((field) => (
+                        <label key={field.key} className="studio-ask-field">
+                          <span className="studio-ask-label">{field.label}</span>
+                          <input
+                            className="studio-textarea"
+                            value={work[field.key]}
+                            onChange={(event) => {
+                              proposalDirty.current = true;
+                              setWork((current) => ({
+                                ...current,
+                                [field.key]: event.target.value,
+                              }));
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               {proposalError && !proposalShare ? (
@@ -2978,7 +3188,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                         }
                         setProposalError("");
                         setProposalWords({
-                          subject: proposalTemplate?.subject || PROPOSAL_THREAD,
+                          subject: sendTemplate?.subject || PROPOSAL_THREAD,
                           text: proposalCards(proposalLetterBody).text,
                         });
                         setProposalShare(true);
@@ -3110,21 +3320,23 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                   {(
                     [
                       ["proposal", "proposal"],
-                      ["agreement", "service agreement"],
+                      ["agreement", concierge ? CONCIERGE_PAPER : "service agreement"],
                       ["invoice", "invoice"],
                     ] as const
-                  ).map(([kind, label]) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      role="tab"
-                      aria-selected={packetKind === kind}
-                      className={packetKind === kind ? "is-on" : undefined}
-                      onClick={() => setPacketKind(kind)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  )
+                    .filter(([kind]) => !(agreementOnly && kind === "proposal"))
+                    .map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        role="tab"
+                        aria-selected={shownPacketKind === kind}
+                        className={shownPacketKind === kind ? "is-on" : undefined}
+                        onClick={() => setPacketKind(kind)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                 </div>
                 <DialogClose className="studio-task-close" aria-label="Close">
                   <X aria-hidden="true" />
@@ -3135,7 +3347,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                 proposal, service agreement, and invoice.
               </DialogDescription>
               <PacketPreview
-                kind={packetKind}
+                kind={shownPacketKind}
                 clientName={client?.name ?? ""}
                 clientEmail={client?.email ?? ""}
                 clientPhone={client?.phone ?? ""}
@@ -3175,7 +3387,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               <div className="studio-task-form">
                 <LetterPreview
                   body={proposalWords?.text ?? proposalLetterBody}
-                  subject={proposalWords?.subject ?? (proposalTemplate.subject || PROPOSAL_THREAD)}
+                  subject={proposalWords?.subject ?? (sendTemplate.subject || PROPOSAL_THREAD)}
                   href={proposalHref}
                   sender={signatureName(profile.full_name)}
                   onBody={(text) =>

@@ -12,6 +12,12 @@ import type {
   VenueRow,
 } from "@/integrations/supabase/types";
 import { buildAgreementContent } from "@/lib/agreement-templates";
+import {
+  CONCIERGE_DETAIL_KEYS,
+  conciergeCanSplit,
+  isConcierge,
+  serviceEndDay,
+} from "@/lib/concierge";
 import { discountLabel } from "@/lib/discount";
 import { manualMethodLabel, paidOnMoment } from "@/lib/payment-methods";
 import { CONVENIENCE_FEE_LABEL, convenienceFee, paymentFee, withFee } from "@/lib/convenience-fee";
@@ -202,6 +208,14 @@ const statementInput = z.object({
   eventWhen: z.string().max(500),
   occasion: z.string().max(500),
   venue: z.string().max(500),
+  service: z.literal("concierge").optional(),
+  startDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  agreementOnly: z.boolean().optional(),
+  // floral concierge: the client's details, the service agreement's statement of services
+  details: z.record(z.enum(CONCIERGE_DETAIL_KEYS), z.string().max(2000)).optional(),
 });
 
 const importInput = z
@@ -209,7 +223,7 @@ const importInput = z
     inquiry_id: z.string().uuid(),
     total_cents: z.number().int().min(0).max(100_000_000),
     deposit_percent: z.number().min(1).max(100).default(50),
-    file_name: z.string().trim().min(1).max(200),
+    file_name: z.string().trim().max(200).optional(),
     pdf_base64: z.string().min(20).max(12_000_000).optional(),
     pdf_path: z.string().trim().min(1).max(500).optional(),
     statement: statementInput.optional(),
@@ -220,9 +234,13 @@ const importInput = z
     discount_label: z.string().trim().max(80).nullable().optional(),
     discount_percent: z.number().min(0).max(100).nullable().optional(),
   })
-  .refine((value) => Boolean(value.pdf_base64 || value.pdf_path), {
-    message: "Choose the proposal PDF.",
-  });
+  // floral concierge can go out as an agreement and invoice alone, with no proposal pdf
+  .refine(
+    (value) => Boolean(value.pdf_base64 || value.pdf_path || value.statement?.agreementOnly),
+    {
+      message: "Choose the proposal PDF.",
+    },
+  );
 
 /** an uploaded file's size, from storage's listing of its folder */
 async function storedSize(path: string) {
@@ -247,6 +265,18 @@ export const importProposalPdf = createServerFn({ method: "POST" })
     const proposalProblem = inquiryProblem(inquiryResult.data, "add a proposal");
     if (proposalProblem || !inquiryResult.data) throw new Error(proposalProblem ?? "");
     const inquiry = inquiryResult.data;
+    // floral concierge starts on a day: the proposal and the inquiry both carry it as their date
+    const concierge = isConcierge(data.statement);
+    const agreementOnly = concierge && Boolean(data.statement?.agreementOnly);
+    const startDate = concierge ? data.statement?.startDate || null : null;
+    if (startDate && startDate !== inquiry.event_date) {
+      const { error: dateError } = await context.supabase
+        .from("inquiries")
+        .update({ event_date: startDate, event_date_tbd: false })
+        .eq("id", inquiry.id);
+      if (dateError) throw new Error(dateError.message);
+      inquiry.event_date = startDate;
+    }
 
     // an inquiry holds one proposal; a cleared one is archived and reopened here
     const existing = await context.supabase
@@ -312,7 +342,7 @@ export const importProposalPdf = createServerFn({ method: "POST" })
         throw new Error("Choose the proposal PDF.");
       }
       if (pdfBytes.length > PROPOSAL_MAX_BYTES) throw new Error(PROPOSAL_TOO_BIG);
-    } else if (!copyFrom && !existing.data?.pdf_path) {
+    } else if (!copyFrom && !existing.data?.pdf_path && !agreementOnly) {
       throw new Error("Choose the proposal PDF.");
     }
 
@@ -404,7 +434,7 @@ export const importProposalPdf = createServerFn({ method: "POST" })
       total_cents: number;
       deposit_percent: number;
       deposit_amount_cents: number;
-      pdf_path: string;
+      pdf_path: string | null;
       notes?: string | null;
       card_fee?: boolean;
       status?: "draft";
@@ -419,7 +449,8 @@ export const importProposalPdf = createServerFn({ method: "POST" })
       total_cents: data.total_cents,
       deposit_percent: data.deposit_percent,
       deposit_amount_cents: deposit,
-      pdf_path: pdfPath,
+      // an agreement sent alone has no proposal pdf
+      pdf_path: pdfPath || null,
       notes,
       ...(data.card_fee !== undefined ? { card_fee: data.card_fee } : {}),
     };
@@ -720,6 +751,8 @@ export const payProposalDeposit = createServerFn({ method: "POST" })
         source_id: z.string().trim().min(1).max(500),
         verification_token: z.string().trim().max(4000).optional(),
         receipt_email: z.string().trim().email().max(320).optional(),
+        /** floral concierge of $1,000 or more a month: the client's choice, in full or 50 / 50 */
+        pay: z.enum(["full", "half"]).optional(),
       })
       .parse(input),
   )
@@ -733,6 +766,28 @@ export const payProposalDeposit = createServerFn({ method: "POST" })
     if (!agreement?.signed_name) throw new Error("Sign the agreement before paying.");
     // the deposit first; once it's in, the rest of the balance
     const paid = await paidSoFar(bundle.proposal.id);
+    // floral concierge of $1,000 or more: the first payment is the client's choice, and the
+    // proposal keeps it, so the receipt, the emails and the second half all follow
+    if (
+      paid === 0 &&
+      data.pay &&
+      bundleIsConcierge(bundle) &&
+      conciergeCanSplit(bundle.proposal.total_cents)
+    ) {
+      const half = data.pay === "half";
+      const deposit = half
+        ? Math.round(bundle.proposal.total_cents / 2)
+        : bundle.proposal.total_cents;
+      if (deposit !== bundle.proposal.deposit_amount_cents) {
+        const { error } = await supabaseAdmin
+          .from("proposals")
+          .update({ deposit_amount_cents: deposit, deposit_percent: half ? 50 : 100 })
+          .eq("id", bundle.proposal.id);
+        if (error) throw new Error("The payment choice could not be saved. Try again.");
+        bundle.proposal.deposit_amount_cents = deposit;
+        bundle.proposal.deposit_percent = half ? 50 : 100;
+      }
+    }
     const due =
       paid > 0 ? bundle.proposal.total_cents - paid : bundle.proposal.deposit_amount_cents;
     if (!(due > 0)) return { paid: true as const };
@@ -929,7 +984,7 @@ export const getPublicProposal = createServerFn({ method: "GET" })
     const { balanceDueDate } = await import("./paid-email.server");
     return {
       paidCents,
-      balanceDue: balanceDueDate(proposalEventDate(bundle)),
+      balanceDue: balanceDueDate(proposalEventDate(bundle), bundleIsConcierge(bundle)),
       proposal: publicProposal(bundle.proposal),
       client: { name: bundle.client.name, email: bundle.client.email, phone: bundle.client.phone },
       venue: bundle.venue ? { name: bundle.venue.name, address: bundle.venue.address } : null,
@@ -1042,6 +1097,25 @@ export const signPublicAgreement = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const bundle = await loadProposalBundleByToken(data.token);
+    // an agreement sent without a proposal is accepted by signing it
+    const agreementOnly = Boolean(statementFromNotes(bundle.proposal.notes)?.agreementOnly);
+    if (agreementOnly && ["sent", "viewed"].includes(bundle.proposal.status)) {
+      const acceptedAt = new Date().toISOString();
+      const { error: acceptError } = await supabaseAdmin
+        .from("proposals")
+        .update({ status: "accepted", accepted_at: acceptedAt })
+        .eq("id", bundle.proposal.id);
+      if (acceptError) throw new Error(acceptError.message);
+      const { error: draftError } = await supabaseAdmin
+        .from("agreements")
+        .upsert(
+          { proposal_id: bundle.proposal.id, content: agreementFor(bundle), version: 1 },
+          { onConflict: "proposal_id", ignoreDuplicates: true },
+        );
+      if (draftError) throw new Error(draftError.message);
+      bundle.proposal.status = "accepted";
+      bundle.proposal.accepted_at = acceptedAt;
+    }
     if (bundle.proposal.status !== "accepted")
       throw new Error("Accept the proposal before signing.");
     const { data: agreement, error: agreementError } = await supabaseAdmin
@@ -1402,6 +1476,18 @@ async function paidSoFar(proposalId: string) {
   return (data ?? []).reduce((total, row) => total + (row.amount_cents ?? 0), 0);
 }
 
+/** the signed agreement as it's attached: "Floral Concierge Service Agreement.pdf" for floral concierge */
+function agreementFileName(bundle: ProposalBundle) {
+  return bundleIsConcierge(bundle)
+    ? "Floral Concierge Service Agreement.pdf"
+    : "Floral Service Agreement.pdf";
+}
+
+/** a booking for floral concierge, where the date is the start date and the month is the total */
+function bundleIsConcierge(bundle: ProposalBundle) {
+  return isConcierge(statementFromNotes(bundle.proposal.notes));
+}
+
 function proposalEventDate(bundle: ProposalBundle) {
   return bundle.proposal.event_date || bundle.inquiry.event_date || null;
 }
@@ -1468,7 +1554,13 @@ export async function sendPaidLetters(
     (payment.feeCents ?? 0) > 0 ||
     (payments ?? []).some((row) => charged(row) > (row.amount_cents ?? 0));
   const letter = {
-    template: await loadEmailTemplate(payment.booking ? "booked" : "paid-in-full"),
+    template: await loadEmailTemplate(
+      payment.booking
+        ? bundleIsConcierge(bundle)
+          ? "concierge-booked"
+          : "booked"
+        : "paid-in-full",
+    ),
     ...(carriesFee ? { feeCents: payment.feeCents ?? 0 } : {}),
     clientName: bundle.client.name,
     invoiceNumber,
@@ -1481,18 +1573,32 @@ export async function sendPaidLetters(
     paidAt,
     inquiryId: bundle.proposal.inquiry_id,
     eventType: bundle.inquiry.event_type,
+    concierge: bundleIsConcierge(bundle),
   };
 
   const files = [];
   const left = Math.max(0, bundle.proposal.total_cents - paid);
+  // floral concierge reads as booked for its month: "12/11/26 – 01/10/27"
+  const concierge = bundleIsConcierge(bundle);
+  const conciergeEnd = concierge ? serviceEndDay(eventDate) : null;
+  const span =
+    eventDate && conciergeEnd
+      ? `${letterDate(eventDate)} – ${letterDate(conciergeEnd)}`
+      : eventDate
+        ? letterDate(eventDate)
+        : "";
   const receipt = await renderReceiptPdf({
-    booking: bookingLineFor(bundle),
+    booking: concierge
+      ? `Floral concierge service booked${span ? ` for ${span}` : ""}.`
+      : bookingLineFor(bundle),
     number: invoiceNumber,
-    title: [floralPackageName(letter.occasion), eventDate ? letterDate(eventDate) : ""]
-      .filter(Boolean)
-      .join(" "),
+    // floral concierge carries its dates in the line under the title; an event, beside it
+    title: concierge
+      ? floralPackageName(letter.occasion)
+      : [floralPackageName(letter.occasion), span].filter(Boolean).join(" "),
     client: { name: bundle.client.name, email: bundle.client.email, phone: bundle.client.phone },
-    eventDate: eventDate ? letterDate(eventDate) : null,
+    eventDate: span || null,
+    ...(concierge ? { dateLabel: "Service dates", balanceLabel: "Remaining balance" } : {}),
     venue: documentMeta(bundle, "Invoice", invoiceNumber).venue,
     items: invoiceItems(bundle),
     totalCents: bundle.proposal.total_cents,
@@ -1506,7 +1612,7 @@ export async function sendPaidLetters(
       left > 0
         ? {
             amountCents: carriesFee ? withFee(left, paid) : left,
-            due: letterDate(balanceDueDate(eventDate)) || null,
+            due: letterDate(balanceDueDate(eventDate, bundleIsConcierge(bundle))) || null,
           }
         : null,
     createdOn: letterDate(new Date().toISOString()),
@@ -1527,7 +1633,7 @@ export async function sendPaidLetters(
     const download = await supabaseAdmin.storage.from("documents").download(agreement.pdf_path);
     if (download.data) {
       files.push({
-        name: "Floral Service Agreement.pdf",
+        name: agreementFileName(bundle),
         type: "application/pdf",
         data: new Uint8Array(await download.data.arrayBuffer()),
       });
@@ -1558,10 +1664,12 @@ export async function sendPaidLetters(
     },
   ];
   if (payment.booking) {
-    const agreementCopy = files.find((file) => file.name === "Floral Service Agreement.pdf");
+    const agreementCopy = files.find((file) => file.name === agreementFileName(bundle));
     if (agreementCopy) {
       keep.push({
-        name: `floral-service-agreement-${bundle.proposal.number}.pdf`,
+        name: bundleIsConcierge(bundle)
+          ? `floral-concierge-service-agreement-${bundle.proposal.number}.pdf`
+          : `floral-service-agreement-${bundle.proposal.number}.pdf`,
         data: agreementCopy.data,
       });
     }
@@ -1641,6 +1749,7 @@ async function balanceLetter(
     .maybeSingle();
   const {
     LETTER_WORDS,
+    balanceTemplateId,
     balanceReminderHtml,
     balanceReminderSubject,
     balanceReminderWords,
@@ -1648,9 +1757,7 @@ async function balanceLetter(
   } = await import("./paid-email.server");
   const { loadEmailTemplate } = await import("./email-templates.server");
   const reminder = {
-    template: await loadEmailTemplate(
-      ({ today: "balance-today", soon: "balance-soon", now: "balance-invoice" } as const)[when],
-    ),
+    template: await loadEmailTemplate(balanceTemplateId(when, bundleIsConcierge(bundle))),
     clientName: bundle.client.name,
     invoiceNumber: invoiceTitle(invoice?.number ?? bundle.proposal.number),
     // what the page will charge: the balance, and its share of the 4% fee when it's on
@@ -1662,6 +1769,7 @@ async function balanceLetter(
     when,
     payUrl: proposalLink(publicOrigin(), slug),
     eventType: bundle.inquiry.event_type,
+    concierge: bundleIsConcierge(bundle),
     ...(body?.trim() ? { body: body.trim() } : {}),
   };
   const subject = balanceReminderSubject(reminder);
@@ -1733,7 +1841,7 @@ export const sendBalanceInvoice = createServerFn({ method: "POST" })
 export async function sendBalanceReminders(now = new Date()) {
   const { data: rows, error } = await supabaseAdmin
     .from("proposals")
-    .select("id, event_date, total_cents")
+    .select("id, event_date, total_cents, notes")
     .eq("status", "accepted")
     .eq("archived", false)
     .not("event_date", "is", null);
@@ -1742,7 +1850,7 @@ export async function sendBalanceReminders(now = new Date()) {
   const { balanceDueDate } = await import("./paid-email.server");
   let sent = 0;
   for (const row of rows ?? []) {
-    const due = balanceDueDate(row.event_date);
+    const due = balanceDueDate(row.event_date, isConcierge(statementFromNotes(row.notes)));
     if (!due) continue;
     const soon = new Date(`${due}T12:00:00Z`);
     soon.setUTCDate(soon.getUTCDate() - 5);
@@ -1812,7 +1920,7 @@ export function paidWith(payload: unknown) {
 
 function agreementFor(bundle: ProposalBundle) {
   const statement = statementFromNotes(bundle.proposal.notes);
-  return buildAgreementContent("standard", {
+  return buildAgreementContent({
     clientName: bundle.client.name,
     contactName: null,
     projectTitle: statement?.occasion || eventLabel(bundle.inquiry.event_type),

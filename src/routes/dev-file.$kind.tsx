@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 
+import { ProposalPages } from "@/components/proposal/ProposalPages";
 import { renderDemoFile } from "@/lib/dev-demo-files.functions";
 import { fentyDemoProposal } from "@/lib/preview-proposals";
 
@@ -32,11 +33,47 @@ function DemoFile() {
   const { kind } = Route.useParams();
   const render = useServerFn(renderDemoFile);
   const [problem, setProblem] = useState("");
+  // the concierge sample is drawn on the page, so it shows in browsers that won't open a pdf
+  const [shown, setShown] = useState<{ url: string; pages: number } | null>(null);
 
   useEffect(() => {
     void (async () => {
+      if (kind !== "agreement" && kind !== "receipt") {
+        setProblem("that file isn't here.");
+        return;
+      }
+      // "?sample=concierge": ana ruiz's floral concierge, $650 a month paid in full, from friday 12/11
+      if (new URLSearchParams(window.location.search).get("sample") === "concierge") {
+        const ink = await studioSignaturePng();
+        const signedAt = "2026-12-07T19:00:00.000Z";
+        const base64 = await render({
+          data: {
+            kind,
+            number: "SS120",
+            clientName: "Ana Ruiz",
+            clientEmail: "ana.ruiz@example.com",
+            clientPhone: "(305) 555-0177",
+            eventLabel: "floral concierge",
+            eventDate: "2026-12-11",
+            venue: "3480 Main Hwy, Coconut Grove, FL",
+            totalCents: 65000,
+            depositCents: 65000,
+            courtesyCents: 0,
+            paidAt: signedAt,
+            client: { first: "Ana", last: "Ruiz", image: ink, signedAt },
+            studio: { first: "Sukii", last: "", image: ink, signedAt },
+            concierge: true,
+          },
+        });
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        setShown({
+          url: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })),
+          pages: 1,
+        });
+        return;
+      }
       const demo = fentyDemoProposal();
-      if (!demo.signedName || !demo.signedAt || (kind !== "agreement" && kind !== "receipt")) {
+      if (!demo.signedName || !demo.signedAt) {
         setProblem("sign and pay the fenty demo first.");
         return;
       }
@@ -74,6 +111,25 @@ function DemoFile() {
       setProblem(error instanceof Error ? error.message : "could not open the file."),
     );
   }, [kind, render]);
+
+  if (shown) {
+    return (
+      <main style={{ display: "grid", gap: 24, maxWidth: 760, margin: "0 auto", padding: 24 }}>
+        {Array.from({ length: shown.pages }, (_, page) => (
+          <ProposalPages
+            key={page}
+            src={shown.url}
+            page={page}
+            onPages={(count) =>
+              setShown((current) =>
+                current && current.pages !== count ? { ...current, pages: count } : current,
+              )
+            }
+          />
+        ))}
+      </main>
+    );
+  }
 
   return <p style={{ padding: 24, fontSize: 13 }}>{problem || "opening…"}</p>;
 }

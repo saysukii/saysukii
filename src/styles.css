@@ -21976,38 +21976,39 @@ button.studio-file-open {
   }
 }
 
-/* an inquiry's event name, quietly under the client's name */
-.studio-event-name {
+/* the record's title: the client's name until the studio names the job, edited in place */
+.studio-record-title {
   display: block;
-  margin-top: 4px;
 }
 
-.studio-event-name input {
-  width: min(100%, 32rem);
-  padding: 2px 0;
+.studio-record-title input {
+  width: 100%;
+  max-width: 32ch;
+  field-sizing: content;
+  min-width: 4ch;
+  padding: 0 0 2px;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: inset 0 -1px 0 transparent;
-  color: #ff4d94;
+  color: inherit;
   font: inherit;
-  font-size: 15px;
-  font-weight: 300;
+  letter-spacing: inherit;
   outline: none;
   text-transform: none;
   transition: box-shadow 160ms ease;
 }
 
-.studio-event-name input::placeholder {
+.studio-record-title input::placeholder {
   color: var(--auth-muted);
   opacity: 0.7;
 }
 
-.studio-event-name input:hover {
+.studio-record-title input:hover {
   box-shadow: inset 0 -1px 0 rgba(255, 77, 148, 0.25);
 }
 
-.studio-event-name input:focus {
+.studio-record-title input:focus {
   box-shadow: inset 0 -1px 0 rgba(255, 77, 148, 0.6);
 }
 
@@ -26731,4 +26732,260 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   color: #fff;
   font-size: 11px;
   letter-spacing: 0.04em;
+}
+
+/* between 900 and 1099 wide (a small laptop window, a tablet on its side), a record page and the
+   book run the length of the page and the page scrolls: the wide layout's fixed-height frame would
+   hold them in place, squeezed, with nothing able to scroll */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .studio-pearl-main:has(.studio-home.is-book.is-record) {
+    display: block;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  .studio-home.is-book.is-record {
+    height: auto;
+    overflow: visible;
+  }
+
+  .studio-home.is-book.is-record .studio-lead {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* the book's lanes, too: each runs as long as its inquiries, and the page scrolls */
+  .studio-pearl-main:has(.studio-home.is-book:not(.is-record):not(.is-library)) {
+    display: block;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  .studio-home.is-book:not(.is-record):not(.is-library),
+  .studio-home.is-book:not(.is-record):not(.is-library) .studio-book-body,
+  .studio-home.is-book:not(.is-record):not(.is-library) .studio-kanban,
+  .studio-home.is-book:not(.is-record):not(.is-library) .studio-kanban-lanes,
+  .studio-home.is-book:not(.is-record):not(.is-library) .studio-kanban-lane {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* the lanes still slide sideways when they don't all fit */
+  .studio-home.is-book:not(.is-record):not(.is-library) .studio-kanban-lanes {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+
+/* the floral concierge start date: the studio's calendar, dressed like the fields beside it */
+.studio-proposal-work [data-whats-new="concierge-start"] .inquire-date-trigger {
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(255 252 252 / 0.64);
+  box-shadow: inset 0 0 0 1px rgb(255 219 219 / 0.18);
+  font-size: 13px;
+}
+
+.studio-proposal-work [data-whats-new="concierge-start"] .inquire-date-trigger:hover {
+  box-shadow: inset 0 0 0 1px rgb(255 77 148 / 0.25);
+}
+
+.studio-proposal-work [data-whats-new="concierge-start"] .inquire-date-trigger:focus-visible,
+.studio-proposal-work [data-whats-new="concierge-start"] .inquire-date-trigger[data-state="open"] {
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgb(255 77 148 / 0.6);
+}
+
+/* floral concierge: the statement of services' four parts on the proposal tab */
+.studio-concierge-details {
+  display: grid;
+  gap: 22px;
+}
+
+.studio-concierge-part {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-concierge-part-title {
+  margin: 0;
+  color: #ff4d94;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.studio-concierge-details .studio-ask-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.studio-concierge-details .studio-concierge-passage {
+  min-height: 64px;
+  padding: 12px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* what the agreement fills in on its own: the monthly amount, the due date */
+.studio-concierge-fixed {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  color: var(--auth-muted);
+  font-size: 13px;
+}
+
+/* floral concierge in the productions list: booked, but not open yet */
+.studio-productions-row.is-locked {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.studio-prod-status.is-locked {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(255 77 148 / 0.25);
+  color: var(--auth-muted);
+}
+
+/* a production's kind of work, from the os's pink ladder: deepest for weddings, palest for
+   deliveries. the word over the name takes the color, and the row is washed in it */
+.studio-productions-row.is-kind-wedding {
+  --kind: #ff5c89;
+}
+.studio-productions-row.is-kind-event {
+  --kind: #fb8cac;
+}
+.studio-productions-row.is-kind-concierge {
+  --kind: #f4a3b9;
+}
+.studio-productions-row.is-kind-delivery {
+  --kind: #e8b4bd;
+}
+
+.studio-productions-row.has-kind {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--kind) 12%, transparent),
+    color-mix(in srgb, var(--kind) 12%, transparent)
+  );
+}
+
+.studio-kind-word {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--kind);
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+/* below the rail's width: the header with the logo and the menu button wears the open menu's own
+   blush, so the two read as one piece */
+.studio-pearl .studio-pearl-bar,
+.studio-pearl:has(.studio-home) .studio-pearl-bar,
+.studio-pearl:has(.studio-desk) .studio-pearl-bar {
+  background-color: #f5e6e8;
+  background-image: linear-gradient(
+    color-mix(in srgb, #ffdbdb 8%, rgba(255, 255, 255, 0.42)),
+    color-mix(in srgb, #ffdbdb 8%, rgba(255, 255, 255, 0.42))
+  );
+}
+
+/* the open menu: the page you're on, washed in pink like the stage pills */
+.studio-pearl-drawer .studio-pearl-nav a {
+  border-radius: 12px;
+}
+
+.studio-pearl-drawer .studio-pearl-nav a.is-on {
+  background: color-mix(in srgb, #ff4d94 14%, #fff);
+  box-shadow: none;
+  color: #ff4d94;
+}
+
+/* the what's new card's example of a booked floral concierge row */
+.studio-whats-new-row {
+  margin-top: 12px;
+}
+
+/* the agreements in the studio's lowercase: titles and headings as written, no capitals */
+.client-packet-agreement h2,
+.client-packet-agreement h3,
+.client-packet-agreement .is-note,
+.client-packet-agreement .client-packet-auth h4 {
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* the packet preview on the proposal tab, a size down */
+.studio-task-modal.is-packet {
+  max-width: 40rem;
+}
+
+.studio-task-modal.is-packet .client-packet.is-preview {
+  zoom: 0.86;
+}
+
+/* floral concierge: one card for the terms, since the client picks on the invoice */
+.studio-proposal-cards.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.studio-proposal-card.is-static {
+  cursor: default;
+}
+
+.studio-proposal-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #24221f;
+  font-size: 13px;
+  font-weight: 300;
+}
+
+/* the client's choice on a floral concierge invoice of $1,000+: pay in full or 50 / 50 */
+.client-packet-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 4px;
+}
+
+.client-packet-choice button {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--packet-ink) 3%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--packet-ink) 12%, transparent);
+  color: var(--packet-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.client-packet-choice button span {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.client-packet-choice button small {
+  color: color-mix(in srgb, var(--packet-ink) 60%, transparent);
+  font-size: 12px;
+  font-weight: 300;
+}
+
+.client-packet-choice button.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--packet-pink);
+}
+
+@media (max-width: 520px) {
+  .client-packet-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

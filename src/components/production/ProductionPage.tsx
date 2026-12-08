@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { BloomWait, releaseLoginBloom } from "@/components/portal/StudioLoader";
 import { ProductionBoard, TeamHeader } from "@/components/production/ProductionBoard";
+import { CONCIERGE_EVENT_TYPE } from "@/lib/concierge";
 import { firstName, nudgeWords, type ProductionView } from "@/lib/os/production";
 import { useProductionApi } from "@/lib/production-api";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,20 @@ export function ProductionPage({ slug, asTeam = false }: { slug: string; asTeam?
         </p>
         <Link to="/dashboard" className="studio-today-go is-pearl">
           back to today
+        </Link>
+      </div>
+    );
+  }
+
+  // floral concierge's production is on the books, but its page isn't open yet
+  if (view.event.type === CONCIERGE_EVENT_TYPE) {
+    return (
+      <div className="studio-home studio-prod-closed">
+        <p className="studio-kicker">floral concierge</p>
+        <h1>this production is coming soon</h1>
+        <p>floral concierge is booked and on the books. its production page is on the way.</p>
+        <Link to="/productions" className="studio-today-go is-pearl">
+          back to productions
         </Link>
       </div>
     );
@@ -145,7 +160,8 @@ export function ProductionPage({ slug, asTeam = false }: { slug: string; asTeam?
  * while it's still being made.
  */
 function unsharedNudge(view: ProductionView) {
-  if (view.viewer.role !== "admin" || !view.production.shared_at) return null;
+  // a done production shares nothing more, so there's nothing to nudge about
+  if (view.viewer.role !== "admin" || !view.production.shared_at || !view.access.open) return null;
   const waiting = [...view.unshared, ...view.departures].flatMap((id) => {
     const person = view.people.find((item) => item.id === id && item.active);
     return person ? [firstName(person.name).toLowerCase()] : [];

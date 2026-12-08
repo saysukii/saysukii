@@ -23,6 +23,7 @@ import {
   INVOICE_THANKS,
 } from "@/lib/floral-agreement";
 import { invoiceTitle } from "@/lib/invoice-title";
+import { balanceDueDay, conciergeCanSplit, isConcierge } from "@/lib/concierge";
 import { convenienceFee, withFee } from "@/lib/convenience-fee";
 import { discountLabel } from "@/lib/discount";
 import { formatMoneyExact } from "@/lib/money";
@@ -112,7 +113,7 @@ export function ProposalPacket({ token }: { token: string }) {
     opened.current = true;
     if (openedProposal?.signedName) {
       setView("invoice");
-    } else if (openedProposal?.status === "accepted") {
+    } else if (openedProposal?.status === "accepted" || openedProposal?.work?.agreementOnly) {
       setView("agreement");
     }
   }, [token]);
@@ -190,7 +191,12 @@ export function ProposalPacket({ token }: { token: string }) {
       const first = signerFirst.trim();
       const last = signerLast.trim();
       if (!first || !last) throw new Error("Add your first and last name.");
-      if (preview) return signPreviewProposal(token, signature, { first, last });
+      if (preview) {
+        // an agreement sent alone is accepted as it's signed
+        if (preview.work?.agreementOnly && preview.status !== "accepted")
+          acceptPreviewProposal(token);
+        return signPreviewProposal(token, signature, { first, last });
+      }
       return signAgreement({ data: { token, signature, first_name: first, last_name: last } });
     },
     onSuccess: (result) => {
@@ -211,8 +217,10 @@ export function ProposalPacket({ token }: { token: string }) {
     },
   });
 
+  const [choice, setChoice] = useState<"full" | "half">("full");
   const pay = useMutation({
-    mutationFn: async () => payPreviewProposal(token),
+    mutationFn: async () =>
+      payPreviewProposal(token, undefined, undefined, canChoose ? choice : undefined),
     onSuccess: (result) => setPreview(result),
   });
 
@@ -227,7 +235,11 @@ export function ProposalPacket({ token }: { token: string }) {
     const alreadySigned = Boolean(data.agreement?.signedName);
     if (alreadySigned) {
       setView("invoice");
-    } else if (data.proposal.status === "accepted") {
+    } else if (
+      data.proposal.status === "accepted" ||
+      statementFromNotes(data.proposal.notes)?.agreementOnly
+    ) {
+      // an agreement sent without a proposal opens on the agreement
       setView("agreement");
     }
   }, [checked, preview, data, isPending, isError]);
@@ -284,7 +296,11 @@ export function ProposalPacket({ token }: { token: string }) {
   const link = paymentLink ?? data?.invoice?.paymentLink ?? null;
   const noted = Boolean(preview?.changeNote) || changes.isSuccess;
   const canRespond = status === "sent" || status === "viewed";
-  const accepted = status === "accepted" || accept.isSuccess;
+  const savedTerms = preview?.work ?? statementFromNotes(data?.proposal.notes);
+  // floral concierge: billed by the month, and sometimes sent as the agreement and invoice alone
+  const concierge = isConcierge(savedTerms);
+  const agreementOnly = concierge && Boolean(savedTerms?.agreementOnly);
+  const accepted = status === "accepted" || accept.isSuccess || (agreementOnly && canRespond);
   const signed = Boolean(signedName);
   const drawn = isSignatureDataUrl(signedName);
   const eventWhen = formatEventWhen(preview?.eventDate ?? data?.proposal.event_date ?? null);
@@ -300,10 +316,20 @@ export function ProposalPacket({ token }: { token: string }) {
   });
   const totalCents = preview?.totalCents ?? data?.proposal.total_cents ?? 0;
   const courtesyCents = preview?.courtesyCents ?? courtesyFromNotes(data?.proposal.notes);
-  const depositCents =
-    preview?.depositCents ??
-    data?.proposal.deposit_amount_cents ??
-    optionDeposit(totalCents, payPercent);
+  // the second half's day, 14 days after the start, for the 50 / 50 choice
+  const secondHalfOn = shortDate(
+    (preview?.eventDate ? balanceDueDay(preview.eventDate, true) : data?.balanceDue) ?? "",
+  );
+  // floral concierge of $1,000 or more: until the first payment, the client picks in full or 50 / 50
+  const canChoose =
+    concierge && conciergeCanSplit(totalCents) && !(preview ? preview.paid : paidCents > 0);
+  const depositCents = canChoose
+    ? choice === "half"
+      ? Math.round(totalCents / 2)
+      : totalCents
+    : (preview?.depositCents ??
+      data?.proposal.deposit_amount_cents ??
+      optionDeposit(totalCents, payPercent));
   const listCents = totalCents + courtesyCents;
   // when the studio turned it on, the 4% convenience fee goes on the whole; the deposit is half of
   // that total, the balance the rest
@@ -328,7 +354,10 @@ export function ProposalPacket({ token }: { token: string }) {
   const invoiceNumber = data?.invoice?.number ? invoiceTitle(data.invoice.number) : number;
   // once they've paid, the link is just their invoice: the proposal and signed agreement are in their email
   const settled = preview ? Boolean(preview.paid) : paidCents > 0;
-  const step = settled ? "invoice" : view;
+  const step = settled ? "invoice" : agreementOnly && view === "proposal" ? "agreement" : view;
+  const copyLine = agreementOnly
+    ? "A copy of your signed agreement + invoice is in your email."
+    : "A copy of your proposal, signed agreement + invoice is in your email.";
 
   function openInvoice() {
     setView("invoice");
@@ -485,7 +514,7 @@ export function ProposalPacket({ token }: { token: string }) {
           </div>
         ) : null}
         <div className="client-packet-row">
-          <span>Proposal total</span>
+          <span>{concierge ? "Monthly total" : "Proposal total"}</span>
           <span>{formatMoneyExact(totalCents)}</span>
         </div>
         {feeCents ? (
@@ -503,10 +532,14 @@ export function ProposalPacket({ token }: { token: string }) {
         <div className="client-packet-row client-packet-total">
           <span>
             {paid || depositIn
-              ? "Balance due"
+              ? concierge
+                ? "Remaining balance due"
+                : "Balance due"
               : depositCents >= totalCents
                 ? "Due in full"
-                : "Deposit due"}
+                : concierge
+                  ? "First half due"
+                  : "Deposit due"}
           </span>
           <span>
             {formatMoneyExact(paid ? 0 : depositIn ? balanceCharge : depositCharge)}
@@ -528,13 +561,15 @@ export function ProposalPacket({ token }: { token: string }) {
         <div className="client-packet-steps" aria-label="packet">
           {settled ? null : (
             <>
-              <button
-                type="button"
-                className={step === "proposal" ? "is-on" : undefined}
-                onClick={() => setView("proposal")}
-              >
-                proposal
-              </button>
+              {agreementOnly ? null : (
+                <button
+                  type="button"
+                  className={step === "proposal" ? "is-on" : undefined}
+                  onClick={() => setView("proposal")}
+                >
+                  proposal
+                </button>
+              )}
               <button
                 type="button"
                 className={step === "agreement" ? "is-on" : undefined}
@@ -666,6 +701,39 @@ export function ProposalPacket({ token }: { token: string }) {
           </div>
         ) : null}
 
+        {step === "invoice" && canChoose ? (
+          <div
+            className="client-packet-choice"
+            role="radiogroup"
+            aria-label="How you'd like to pay"
+          >
+            {(
+              [
+                ["full", "Pay in full", formatMoneyExact(totalCents)],
+                [
+                  "half",
+                  "50 / 50",
+                  `${formatMoneyExact(Math.round(totalCents / 2))} now, ${formatMoneyExact(
+                    totalCents - Math.round(totalCents / 2),
+                  )} ${secondHalfOn ? `on ${secondHalfOn}` : "in 14 days"}`,
+                ],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={choice === value}
+                className={choice === value ? "is-on" : undefined}
+                onClick={() => setChoice(value)}
+              >
+                <span>{label}</span>
+                <small>{hint}</small>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {step === "invoice" ? (
           <div className="client-packet-buttons">
             {!signed ? (
@@ -677,19 +745,16 @@ export function ProposalPacket({ token }: { token: string }) {
                 <p className="client-packet-stamp" style={{ marginTop: 0 }}>
                   Paid in full. Thank you.
                 </p>
-                <p className="client-packet-client">
-                  A copy of your proposal, signed agreement + invoice is in your email.
-                </p>
+                <p className="client-packet-client">{copyLine}</p>
               </div>
             ) : depositIn ? (
               <div className="client-packet-balance">
                 <p className="client-packet-stamp" style={{ marginTop: 0 }}>
-                  Deposit received. {formatMoneyExact(balanceCharge)} remaining
+                  {concierge ? "First half received." : "Deposit received."}{" "}
+                  {formatMoneyExact(balanceCharge)} remaining
                   {data?.balanceDue ? `, due ${shortDate(data.balanceDue)}` : ""}.
                 </p>
-                <p className="client-packet-client">
-                  A copy of your proposal, signed agreement + invoice is in your email.
-                </p>
+                <p className="client-packet-client">{copyLine}</p>
                 <SquarePay
                   token={token}
                   amountCents={balanceCharge}
@@ -710,6 +775,7 @@ export function ProposalPacket({ token }: { token: string }) {
                 demo
                 token={token}
                 amountCents={depositCharge}
+                pay={canChoose ? choice : undefined}
                 clientName={clientName}
                 clientEmail={clientEmail}
                 summary={{
@@ -720,7 +786,7 @@ export function ProposalPacket({ token }: { token: string }) {
                     depositCents < totalCents && preview.eventDate
                       ? {
                           amountCents: cardFee ? withFee(laterBalance, depositCents) : laterBalance,
-                          due: previewBalanceDue(preview.eventDate),
+                          due: previewBalanceDue(preview.eventDate, concierge),
                         }
                       : null,
                 }}
@@ -730,6 +796,7 @@ export function ProposalPacket({ token }: { token: string }) {
               <SquarePay
                 token={token}
                 amountCents={depositCharge}
+                pay={canChoose ? choice : undefined}
                 clientName={clientName}
                 clientEmail={clientEmail}
                 fallbackHref={link}
@@ -757,12 +824,13 @@ export function ProposalPacket({ token }: { token: string }) {
   );
 }
 
-/** the local preview's balance date, 30 days before the event, MM/DD/YY */
-function previewBalanceDue(eventDate: string) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(eventDate);
-  if (!day) return "";
-  const due = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]) - 30));
-  return shortDate(due.toISOString());
+/**
+ * The local preview's balance date, MM/DD/YY: 30 days before the event, or for floral concierge,
+ * 14 days after the start date.
+ */
+function previewBalanceDue(eventDate: string, concierge = false) {
+  const due = balanceDueDay(eventDate, concierge);
+  return due ? shortDate(due) : "";
 }
 
 /** MM/DD/YY, the way the studio writes every date */

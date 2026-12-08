@@ -366,6 +366,8 @@ export async function renderAgreementPdf(args: {
       top: number;
       bottom: number;
       upper?: boolean;
+      /** a heading: stays with the line after it */
+      keep?: boolean;
       spacing?: number;
       color?: ReturnType<typeof rgb>;
       center?: boolean;
@@ -380,7 +382,7 @@ export async function renderAgreementPdf(args: {
     y -= Math.max(gapAfter, px(style.top));
     lines.forEach((line, index) => {
       // a heading stays with the line after it
-      room(index === 0 && style.upper ? lineHeight * 3 : lineHeight);
+      room(index === 0 && (style.upper || style.keep) ? lineHeight * 3 : lineHeight);
       const lineWidth = widthOf(line, size, style.font, spacing);
       text(line, style.center ? (PAGE_W - lineWidth) / 2 : M, y - size * 1.12, size, style.font, {
         ...(style.color ? { color: style.color } : {}),
@@ -404,9 +406,9 @@ export async function renderAgreementPdf(args: {
 
   for (const item of args.blocks) {
     if (item.kind === "title")
-      block(item.text, { size: 18, font: medium, top: 0, bottom: 16, upper: true, spacing: 0.04 });
+      block(item.text, { size: 18, font: medium, top: 0, bottom: 16, spacing: 0.02 });
     else if (item.kind === "heading")
-      block(item.text, { size: 13, font: medium, top: 22, bottom: 12, upper: true, spacing: 0.06 });
+      block(item.text, { size: 13, font: medium, top: 22, bottom: 12, keep: true, spacing: 0.02 });
     else if (item.kind === "subhead")
       block(item.text, { size: 13, font: medium, top: 16, bottom: 12 });
     else if (item.kind === "line") block(item.text, { size: 13, font: light, top: 0, bottom: 4 });
@@ -416,8 +418,8 @@ export async function renderAgreementPdf(args: {
         font: medium,
         top: 22,
         bottom: 22,
-        upper: true,
-        spacing: 0.04,
+        keep: true,
+        spacing: 0.02,
         color: PINK,
         center: true,
       });
@@ -437,27 +439,27 @@ export async function renderAgreementPdf(args: {
   });
   y -= px(18);
   gapAfter = 0;
-  block("Authorization / confirmation", {
+  block("authorization / confirmation", {
     size: 13,
     font: medium,
     top: 22,
     bottom: 12,
-    upper: true,
-    spacing: 0.06,
+    keep: true,
+    spacing: 0.02,
   });
 
   const signer = async (heading: string, person: AgreementSigner, consent: string | null) => {
     // a signer's heading, names, box and date stay on one page
     room(signerHeight(Boolean(consent)));
-    block(heading, { size: 12, font: medium, top: 22, bottom: 8, upper: true, spacing: 0.06 });
+    block(heading, { size: 12, font: medium, top: 22, bottom: 8, keep: true, spacing: 0.02 });
     if (consent) block(consent, { size: 13, font: light, top: 0, bottom: 12 });
 
     // first and last name, each on its own underline
     y -= Math.max(gapAfter, px(14));
     const column = (contentW - px(20)) / 2;
     const names: Array<[string, string]> = [
-      [person.first, "First name"],
-      [person.last, "Last name"],
+      [person.first, "first name"],
+      [person.last, "last name"],
     ];
     names.forEach(([value, label], index) => {
       const x = M + index * (column + px(20));
@@ -475,7 +477,7 @@ export async function renderAgreementPdf(args: {
     y -= px(32);
     gapAfter = px(18);
 
-    block("Signature", { size: 12, font: medium, top: 0, bottom: 6 });
+    block("signature", { size: 12, font: medium, top: 0, bottom: 6 });
 
     // the signature, in its soft rounded box
     y -= gapAfter;
@@ -503,7 +505,7 @@ export async function renderAgreementPdf(args: {
     }
     y -= boxHeight;
     gapAfter = 0;
-    block(`Signed ${agreementSignedLine(person.signedAt)}`, {
+    block(`signed ${agreementSignedLine(person.signedAt)}`, {
       size: 12,
       font: light,
       top: 8,
@@ -513,7 +515,7 @@ export async function renderAgreementPdf(args: {
     });
   };
 
-  await signer("Client signature", args.client, args.consent);
+  await signer("client signature", args.client, args.consent);
   if (args.studio) await signer("Say Sukii signature", args.studio, null);
   return doc.save();
 }
@@ -739,6 +741,10 @@ export async function renderReceiptPdf(args: {
   booking?: string | null;
   /** the 4% convenience fee on the whole, when its payments carried it */
   feeCents?: number;
+  /** how the date reads: "Event date" for an event, "Service dates" for floral concierge */
+  dateLabel?: string;
+  /** what's left is called: "Balance", or "Remaining balance" for floral concierge */
+  balanceLabel?: string;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Say Sukii Receipt ${args.number}`);
@@ -822,7 +828,7 @@ export async function renderReceiptPdf(args: {
       "Receipt details",
       [
         money(args.totalCents + (args.feeCents ?? 0)),
-        ...(args.eventDate ? [`Event date ${args.eventDate}`] : []),
+        ...(args.eventDate ? [`${args.dateLabel ?? "Event date"} ${args.eventDate}`] : []),
         ...(args.venue ? [args.venue] : []),
       ],
     ],
@@ -832,7 +838,7 @@ export async function renderReceiptPdf(args: {
         // each on one line: "Paid 10/30/26 • $2,305.00"
         `Paid ${payment.paidOn} • ${money(payment.amountCents)}`,
         args.balance
-          ? `Balance${args.balance.due ? ` ${args.balance.due}` : ""} • ${money(args.balance.amountCents)}`
+          ? `${args.balanceLabel ?? "Balance"}${args.balance.due ? ` ${args.balance.due}` : ""} • ${money(args.balance.amountCents)}`
           : "Paid in full",
       ],
     ],
@@ -914,7 +920,8 @@ export async function renderReceiptPdf(args: {
     rowY -= 18;
   }
   if (args.balance) {
-    const label = args.balance.due ? `Balance due ${args.balance.due}` : "Balance due";
+    const name = args.balanceLabel ?? "Balance";
+    const label = args.balance.due ? `${name} due ${args.balance.due}` : `${name} due`;
     draw(label, M + 16, rowY, 9, light, { color: PINK });
     draw(money(args.balance.amountCents), end - 16, rowY, 9, regular, {
       color: PINK,

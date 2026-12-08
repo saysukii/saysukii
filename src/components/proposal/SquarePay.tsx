@@ -99,6 +99,7 @@ export function SquarePay({
   demo = false,
   startOpen = false,
   invoice = false,
+  pay: choice,
 }: {
   token: string;
   amountCents: number;
@@ -114,6 +115,8 @@ export function SquarePay({
   startOpen?: boolean;
   /** pays an add-on invoice (its page's token) rather than a proposal */
   invoice?: boolean;
+  /** floral concierge of $1,000 or more: the client's choice, in full or 50 / 50 */
+  pay?: "full" | "half" | undefined;
 }) {
   const fetchConfig = useServerFn(getSquarePayConfig);
   const payProposal = useServerFn(payProposalDeposit);
@@ -217,6 +220,7 @@ export function SquarePay({
           token,
           source_id: result.token,
           ...(receipt.trim() ? { receipt_email: receipt.trim() } : {}),
+          ...(choice && !invoice ? { pay: choice } : {}),
         },
       });
       if (paid.paid) {

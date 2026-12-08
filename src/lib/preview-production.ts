@@ -1,6 +1,8 @@
 // Local only: productions, members, and their notices as the dev preview keeps them, in this
 // browser, so the production tab, the shared page, a member's today, and the gang can all
 // be tried without the database. It answers the same way the server does.
+import { CONCIERGE_EVENT_TYPE } from "@/lib/concierge";
+import { serviceKind } from "@/lib/service-kind";
 import type { User } from "@supabase/supabase-js";
 
 import type {
@@ -36,6 +38,7 @@ import {
   productionTitle,
   shiftHours,
   shiftSpan,
+  studioToday,
   DEFAULT_DRESS_CODE,
   STUDIO_ADDRESS,
   teamCanOpen,
@@ -848,6 +851,8 @@ function ensure(inquiryId: string): PreviewProduction {
     throw new Error("a production opens once the inquiry is booked.");
   const name =
     ("event_name" in inquiry && inquiry.event_name?.trim()) || defaultProjectName(client ?? {});
+  // floral concierge: the studio's alone, with no crew, schedule, or sharing
+  const concierge = inquiry.event_type === CONCIERGE_EVENT_TYPE;
   const slug = freeSlug(
     productionSlug(name),
     Object.values(state.productions).map((item) => item.production.slug),
@@ -868,15 +873,17 @@ function ensure(inquiryId: string): PreviewProduction {
       reflection: "",
       created_at: now(),
       updated_at: now(),
+      ...(concierge ? { has_team: false } : {}),
     },
     days: [],
-    // the order starts as the proposal had it
-    items: (
-      [
-        ["installation", "ceremony arch", 1],
-        ["arrangements", "low centerpieces", 18],
-        ["arrangements", "bar arrangements", 3],
-      ] as Array<[string, string, number]>
+    // the order starts as the proposal had it; floral concierge starts empty, visit by visit
+    items: (concierge
+      ? []
+      : ([
+          ["installation", "ceremony arch", 1],
+          ["arrangements", "low centerpieces", 18],
+          ["arrangements", "bar arrangements", 3],
+        ] as Array<[string, string, number]>)
     ).map(([kind, name, quantity], index) => ({
       id: crypto.randomUUID(),
       inquiry_id: inquiryId,
@@ -1447,6 +1454,8 @@ export const previewProduction = {
                 .filter((member) => (item.crew ?? []).includes(member.id))
                 .map((member) => firstName(member.full_name)),
               team_open: teamCanOpen(status),
+              locked: row.event_type === CONCIERGE_EVENT_TYPE,
+              kind: serviceKind(row.event_type),
             },
           ];
         })
@@ -1455,7 +1464,10 @@ export const previewProduction = {
   },
   /** the studio's one production schedule, as the server gives it */
   schedule(): StudioSchedule {
-    const listed = previewProduction.all().productions.filter((row) => row.status !== "wrapped");
+    // floral concierge's productions aren't open yet, so they stay off the schedule
+    const listed = previewProduction
+      .all()
+      .productions.filter((row) => row.status !== "wrapped" && !row.locked);
     const state = read();
     const productions = listed.flatMap((row) => {
       const item = state.productions[row.inquiry_id];
@@ -1503,6 +1515,8 @@ export const previewProduction = {
       throw new Error("only active members can be scheduled. activate them in the gang.");
     }
     const shiftId = input.id ?? uuid();
+    // a shift on a day that's passed is a correction: nobody hears about it
+    const past = input.day < studioToday();
     let fresh = false;
     mutateProduction(input.inquiry_id, (item) => {
       const row: ProductionShiftRow = {
@@ -1514,7 +1528,7 @@ export const previewProduction = {
         ends: input.ends,
         role: input.role,
         location: input.location,
-        notified_at: null,
+        notified_at: past ? now() : null,
         created_at: now(),
       };
       item.shifts = input.id
@@ -1525,7 +1539,8 @@ export const previewProduction = {
       fresh = true;
     });
     // they hear when the studio shares the production
-    if (fresh) mutateProduction(input.inquiry_id, (item) => markPending(item, [input.profile_id]));
+    if (fresh && !past)
+      mutateProduction(input.inquiry_id, (item) => markPending(item, [input.profile_id]));
     return { id: shiftId };
   },
   removeShift(shiftId: string) {
@@ -1534,7 +1549,8 @@ export const previewProduction = {
         const gone = (item.shifts ?? []).find((shift) => shift.id === shiftId);
         if (!gone) continue;
         item.shifts = (item.shifts ?? []).filter((shift) => shift.id !== shiftId);
-        markPending(item, [gone.profile_id]);
+        // someone called out on a day that's passed: a correction, nobody hears about it
+        if (gone.day >= studioToday()) markPending(item, [gone.profile_id]);
       }
     });
   },

@@ -20,7 +20,11 @@ import {
   resolveInquirySummaryText,
   type InquirySummaryProposal,
 } from "@/lib/os/inquiry-summary";
-import { FENTY_DEMO_INQUIRY, fentyDemoProposal } from "@/lib/preview-proposals";
+import {
+  FENTY_DEMO_INQUIRY,
+  fentyDemoProposal,
+  previewProposalForInquiry,
+} from "@/lib/preview-proposals";
 import { sentLetterLine, type SentLetter } from "@/lib/sent-letters";
 
 const now = Date.now();
@@ -37,6 +41,7 @@ export const PREVIEW_IDS = {
   clientNoor: "10000000-0000-4000-8000-000000000017",
   clientJules: "10000000-0000-4000-8000-000000000018",
   clientFenty: "10000000-0000-4000-8000-000000000019",
+  clientAna: "10000000-0000-4000-8000-00000000001a",
   inquiryWedding: "20000000-0000-4000-8000-000000000021",
   inquiryBrand: "20000000-0000-4000-8000-000000000022",
   inquiryCorporate: "20000000-0000-4000-8000-000000000023",
@@ -51,6 +56,7 @@ export const PREVIEW_IDS = {
   inquiryReviewJules: "20000000-0000-4000-8000-000000000030",
   inquiryArrived: "20000000-0000-4000-8000-000000000029",
   inquiryFenty: FENTY_DEMO_INQUIRY,
+  inquiryConcierge: "20000000-0000-4000-8000-000000000044",
   inquiryProduction: "20000000-0000-4000-8000-000000000041",
   inquiryWrapped: "20000000-0000-4000-8000-000000000042",
   inquirySupper: "20000000-0000-4000-8000-000000000043",
@@ -75,6 +81,20 @@ const PREVIEW_STUDIO_SIGNATURE = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 const clients: Record<string, ClientRow> = {
+  // a floral concierge prospect, ready for her agreement and first invoice
+  [PREVIEW_IDS.clientAna]: {
+    id: PREVIEW_IDS.clientAna,
+    name: "Ana Ruiz",
+    email: "ana.ruiz@example.com",
+    phone: "(305) 555-0177",
+    organization: null,
+    type: "individual",
+    source: "Referral",
+    notes: "Loves quiet colors. Two cats, so nothing toxic to them.",
+    archived: false,
+    created_at: iso(-9),
+    updated_at: iso(-2),
+  },
   // the client behind the /fenty-beauty demo proposal
   [PREVIEW_IDS.clientFenty]: {
     id: PREVIEW_IDS.clientFenty,
@@ -492,6 +512,19 @@ function inquiry(
 }
 
 const inquiries: InquiryRow[] = [
+  // floral concierge: weekly flowers at home, starting soon, in conversation and ready to book
+  inquiry(PREVIEW_IDS.inquiryConcierge, PREVIEW_IDS.clientAna, "in_conversation", {
+    event_type: "subscription",
+    event_date: dateOnly(9),
+    venue_text: "3480 Main Hwy, Coconut Grove, FL",
+    guest_count: null,
+    budget_range: null,
+    source: "Referral",
+    message:
+      "space: home\ncadence: weekly\nweekly flowers for the living room, dining table and the entry. quiet colors, something i can live with.",
+    received_at: iso(-9),
+    updated_at: iso(-2),
+  }),
   // its proposal is the /fenty-beauty demo, so the summary follows the demo as it moves
   inquiry(PREVIEW_IDS.inquiryFenty, PREVIEW_IDS.clientFenty, "proposal_sent", {
     event_date: "2027-03-12",
@@ -1095,6 +1128,17 @@ function withReview(inquiry: InquiryRow): InquiryRow {
   // the fenty inquiry is booked once its demo proposal is paid
   if (inquiry.id === PREVIEW_IDS.inquiryFenty && fentyDemoProposal().paid) {
     return { ...inquiry, status: "booked", booked_at: inquiry.booked_at ?? iso(0) };
+  }
+  // the floral concierge sample is booked once its first payment is in, from its start date
+  if (inquiry.id === PREVIEW_IDS.inquiryConcierge) {
+    const local = previewProposalForInquiry(inquiry.id);
+    if (local?.paid)
+      return {
+        ...inquiry,
+        status: "booked",
+        event_date: local.work?.startDate ?? local.eventDate ?? inquiry.event_date,
+        booked_at: inquiry.booked_at ?? local.paidAt ?? iso(0),
+      };
   }
   const patch = reviewDecisions.get(inquiry.id);
   const status = previewStatuses.get(inquiry.id);

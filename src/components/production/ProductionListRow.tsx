@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 
 import { EventFacts } from "@/components/production/EventFacts";
 import { productionDateRange, productionStatusLabel } from "@/lib/os/production";
+import { SERVICE_LABEL, type ServiceKind } from "@/lib/service-kind";
 import { cn } from "@/lib/utils";
 
 export type ProductionListItem = {
@@ -21,7 +22,16 @@ export type ProductionListItem = {
   crew?: number;
   people?: string[];
   team_open: boolean;
+  /** floral concierge: listed once booked, but its page isn't open yet */
+  locked?: boolean;
+  /** the kind of work: wedding, event, delivery, or floral concierge */
+  kind?: ServiceKind;
 };
+
+/** the kind of work, as a word over the name in its color; the row is washed in it too */
+function KindWord({ kind }: { kind: ServiceKind }) {
+  return <small className="studio-kind-word">{SERVICE_LABEL[kind]}</small>;
+}
 
 const slugOf = (path: string) => path.split("/").pop() ?? "";
 
@@ -30,15 +40,47 @@ const slugOf = (path: string) => path.split("/").pop() ?? "";
  * and who's on it. The productions page and a member's today both list productions this way.
  */
 export function ProductionListRow({ item }: { item: ProductionListItem }) {
+  const kind = item.kind ?? null;
+  const kindClass = kind ? cn("has-kind", `is-kind-${kind}`) : null;
+  const mark = kind ? <KindWord kind={kind} /> : null;
+  // floral concierge is on the books, but its production page is still being made
+  if (item.locked) {
+    return (
+      <div
+        className={cn("studio-member-event studio-productions-row is-locked", kindClass)}
+        aria-disabled="true"
+      >
+        <span>
+          {mark}
+          <b>{item.project_name}</b>
+          <em>
+            <EventFacts
+              date={productionDateRange(item.first, item.last)}
+              venue={item.venue}
+              address={item.address ?? ""}
+              client={item.client && item.client !== item.project_name ? item.client : ""}
+            />
+          </em>
+        </span>
+        <span className="studio-productions-facts">
+          <span className="studio-prod-status is-locked">
+            {kind ? "coming soon" : "floral concierge · coming soon"}
+          </span>
+        </span>
+      </div>
+    );
+  }
   return (
     // the whole row opens the production; the place inside it opens maps instead
     <div
       className={cn(
         "studio-member-event studio-productions-row is-linked",
         !item.team_open && "is-quiet",
+        kindClass,
       )}
     >
       <span>
+        {mark}
         <Link
           to="/production/$slug"
           params={{ slug: slugOf(item.path) }}

@@ -32,6 +32,14 @@ const KIND_PINK: Record<EmailKind, string> = {
   subscriptions: "#FDA8BF",
 };
 
+/** how each kind reads on its label: concierge + subscriptions read as floral concierge */
+const KIND_LABEL: Record<EmailKind, string> = {
+  weddings: "weddings",
+  events: "events",
+  deliveries: "deliveries",
+  subscriptions: "floral concierge",
+};
+
 /** wedding, events + activations (and styling), deliveries, and subscriptions */
 export function emailKind(eventType: string | null | undefined): EmailKind | undefined {
   if (!eventType) return undefined;
@@ -89,7 +97,7 @@ export function renderSaySukiiEmail(input: SaySukiiEmail) {
     .replaceAll(
       "{{kind_block}}",
       input.kind
-        ? `<tr><td align="center" style="padding-bottom:12px;"><span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:${KIND_PINK[input.kind]};color:${input.kind === "weddings" ? "#FFFFFF" : "#24221F"};font-size:11px;letter-spacing:0.08em;">${input.kind}</span></td></tr>`
+        ? `<tr><td align="center" style="padding-bottom:12px;"><span style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:${KIND_PINK[input.kind]};color:${input.kind === "weddings" ? "#FFFFFF" : "#24221F"};font-size:11px;letter-spacing:0.08em;">${KIND_LABEL[input.kind]}</span></td></tr>`
         : "",
     );
 }

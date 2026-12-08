@@ -12,6 +12,9 @@ export type EmailTemplateId =
   | "paid-in-full"
   | "balance-soon"
   | "balance-today"
+  | "concierge-booked"
+  | "concierge-balance-soon"
+  | "concierge-balance-today"
   | "call-booked";
 
 /** "write": the studio picks it in the composer. "preview": it opens to be checked first. "automatic": it sends itself. */
@@ -175,6 +178,47 @@ export const EMAIL_TEMPLATES: EmailTemplateInfo[] = [
     body: "hi {name}, the remaining balance for your {occasion} is due today, 30 days before the big day. you can pay it right from your invoice.",
   },
   {
+    id: "concierge-booked",
+    name: "your floral concierge is booked",
+    group: "automatic",
+    when: "floral concierge · once the first payment is in · with the signed service agreement + receipt",
+    fills: ["{name}", "{invoice}", "{start}"],
+    designed: true,
+    subject: "your floral concierge is booked",
+    headline: "your floral concierge is booked",
+    body: [
+      "thank you for being part of the Say Sukii experience. we truly value your trust + continued relationship. your home service starts {start}.",
+      "",
+      "everything signed, with your receipt, is attached for your records. we'll be in touch soon to coordinate your first visit!",
+    ].join("\n"),
+  },
+  {
+    id: "concierge-balance-soon",
+    name: "your remaining balance is due soon",
+    group: "automatic",
+    when: "floral concierge on 50 / 50 · five days before the remaining balance is due",
+    fills: ["{name}", "{due}", "{invoice}"],
+    designed: true,
+    subject: "your remaining balance is due soon",
+    headline: "your remaining balance is due soon",
+    body: "hi {name}, a gentle reminder that the remaining balance for your floral concierge is due {due}. you can pay it right from your invoice:",
+  },
+  {
+    id: "concierge-balance-today",
+    name: "your remaining balance is due today",
+    group: "automatic",
+    when: "floral concierge on 50 / 50 · the day the remaining balance is due",
+    fills: ["{name}", "{due}", "{invoice}"],
+    designed: true,
+    subject: "your remaining balance is due today",
+    headline: "your remaining balance is due today",
+    body: [
+      "hi {name}, your remaining balance for your floral concierge service is due today. you can pay it right from your invoice.",
+      "",
+      "thank you for choosing Say Sukii. we value your partnership and look forward to continuing to cultivate beautiful experiences together.",
+    ].join("\n"),
+  },
+  {
     id: "call-booked",
     name: "you're booked",
     group: "automatic",
@@ -228,13 +272,13 @@ export function templateFirstName(name: string | null | undefined) {
 }
 
 export type TemplateValues = Partial<
-  Record<"name" | "job" | "calendar" | "invoice" | "occasion" | "due" | "when", string>
+  Record<"name" | "job" | "calendar" | "invoice" | "occasion" | "due" | "when" | "start", string>
 >;
 
 /** fills in a template's placeholders; one it has no value for stays as written */
 export function fillTemplate(text: string, values: TemplateValues) {
   return text.replace(
-    /\{\{job\.title\}\}|\{(name|calendar|invoice|occasion|due|when)\}/g,
+    /\{\{job\.title\}\}|\{(name|calendar|invoice|occasion|due|when|start)\}/g,
     (found, key) => {
       const value = key ? values[key as keyof TemplateValues] : values.job;
       return value ?? found;

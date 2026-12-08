@@ -326,15 +326,23 @@ export const saveProductionShift = createServerFn({ method: "POST" })
       throw new Error("only active members can be scheduled. activate them in the gang.");
     }
     const { id: shiftId, ...row } = data;
-    // a changed shift is news again: they hear the new times on the next sweep
+    const { studioToday } = await import("./production");
+    // a shift on a day that's passed is a correction (a call-out, a shorter or longer day): the
+    // studio's record, not news, so nobody is emailed about it. a changed shift ahead is news
+    // again: they hear the new times on the next share.
+    const notified_at = data.day < studioToday() ? new Date().toISOString() : null;
     const saved = shiftId
       ? await context.supabase
           .from("production_shifts")
-          .update({ ...row, notified_at: null })
+          .update({ ...row, notified_at })
           .eq("id", shiftId)
           .select("id")
           .single()
-      : await context.supabase.from("production_shifts").insert(row).select("id").single();
+      : await context.supabase
+          .from("production_shifts")
+          .insert({ ...row, notified_at })
+          .select("id")
+          .single();
     if (saved.error) throw new Error(saved.error.message);
     const { addToCrew } = await server();
     await addToCrew(context.supabase, data.inquiry_id, [data.profile_id]);
@@ -347,13 +355,15 @@ export const removeProductionShift = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: shift } = await context.supabase
       .from("production_shifts")
-      .select("inquiry_id, profile_id")
+      .select("inquiry_id, profile_id, day")
       .eq("id", data.id)
       .maybeSingle();
     const { error } = await context.supabase.from("production_shifts").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    // their schedule changed: the next share sends them the new one
-    if (shift) {
+    const { studioToday } = await import("./production");
+    // their schedule changed: the next share sends them the new one. a shift on a day that's
+    // passed (someone called out) is a correction, and nobody hears about it
+    if (shift && shift.day >= studioToday()) {
       const { markChanged } = await server();
       await markChanged(context.supabase, shift.inquiry_id, [shift.profile_id]);
     }

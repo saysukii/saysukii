@@ -1,3 +1,4 @@
+import { balanceDueDay } from "@/lib/concierge";
 import {
   defaultEmailTemplate,
   templateFirstName,
@@ -28,6 +29,8 @@ export type PaidLetter = {
   inquiryId?: string;
   /** the inquiry's event type, for the small label of its kind */
   eventType?: string;
+  /** floral concierge: the date is the start date, and the second half is due 14 days after */
+  concierge?: boolean;
   /** an invoice of its own after the booking, like an arrangement they added on */
   addOn?: boolean;
   /** the studio's saved words for this letter; the app's own when there are none */
@@ -51,17 +54,21 @@ export function letterDate(value: string | null | undefined) {
   });
 }
 
-/** the balance after a deposit is due 30 days before the event */
-export function balanceDueDate(eventDate: string | null | undefined) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(eventDate ?? "");
-  if (!day) return null;
-  const due = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]) - 30));
-  return due.toISOString().slice(0, 10);
+/**
+ * The balance after a deposit is due 30 days before the event; for floral concierge, the second half
+ * is due 14 days after the start date.
+ */
+export function balanceDueDate(eventDate: string | null | undefined, concierge = false) {
+  return balanceDueDay(eventDate, concierge);
 }
 
 /** "$2,001.25 due 02/10/27", or just the amount when there's no event date */
-export function balanceLine(cents: number, eventDate: string | null | undefined) {
-  const due = balanceDueDate(eventDate);
+export function balanceLine(
+  cents: number,
+  eventDate: string | null | undefined,
+  concierge = false,
+) {
+  const due = balanceDueDate(eventDate, concierge);
   return due ? `${money(cents)} due ${letterDate(due)}` : money(cents);
 }
 
@@ -77,7 +84,14 @@ function paidFacts(letter: PaidLetter) {
       label: "paid",
       value: `${money(letter.amountCents + fee)} on ${letterDate(letter.paidAt)}${fee ? ` (incl. ${money(fee)} convenience fee)` : ""}`,
     },
-    ...(left > 0 ? [{ label: "balance", value: balanceLine(leftCharge, letter.eventDate) }] : []),
+    ...(left > 0
+      ? [
+          {
+            label: letter.concierge ? "remaining balance" : "balance",
+            value: balanceLine(leftCharge, letter.eventDate, letter.concierge),
+          },
+        ]
+      : []),
     { label: "for", value: forLine(letter) },
   ];
 }
@@ -94,11 +108,16 @@ function money(cents: number) {
 /** the booked letter, or the thank-you once the rest is paid, in the studio's words */
 function paidWords(letter: PaidLetter) {
   const template =
-    letter.template ?? defaultEmailTemplate(letter.booking ? "booked" : "paid-in-full");
+    letter.template ??
+    defaultEmailTemplate(
+      letter.booking ? (letter.concierge ? "concierge-booked" : "booked") : "paid-in-full",
+    );
   return templateWords(template, {
     name: templateFirstName(letter.clientName),
     invoice: letter.invoiceNumber,
     occasion: letter.occasion,
+    // floral concierge: the day it starts
+    start: letterDate(letter.eventDate) || "soon",
   });
 }
 
@@ -150,7 +169,9 @@ export function studioPaidHtml(letter: PaidLetter, origin?: string) {
         ? "an add-on is paid"
         : "a balance is paid",
     body: letter.booking
-      ? `${letter.clientName} ${letter.paidCents >= letter.totalCents ? "paid in full" : "paid the deposit"}. the project is on the books, and their proposal, signed agreement + receipt went to them.`
+      ? letter.concierge
+        ? `${letter.clientName} ${letter.paidCents >= letter.totalCents ? "paid the month in full" : "paid the first half"}. their floral concierge is on the books, and their signed service agreement + receipt went to them.`
+        : `${letter.clientName} ${letter.paidCents >= letter.totalCents ? "paid in full" : "paid the deposit"}. the project is on the books, and their proposal, signed agreement + receipt went to them.`
       : letter.addOn
         ? `${letter.clientName} paid for their add-ons. the receipt went to them.`
         : `${letter.clientName} paid the rest of their invoice. the receipt went to them.`,
@@ -180,7 +201,11 @@ export function paidText(letter: PaidLetter) {
     "",
     `invoice: ${letter.invoiceNumber}`,
     `paid: ${money(letter.amountCents + fee)} on ${letterDate(letter.paidAt)}`,
-    ...(left > 0 ? [`balance: ${balanceLine(leftCharge, letter.eventDate)}`] : []),
+    ...(left > 0
+      ? [
+          `${letter.concierge ? "remaining balance" : "balance"}: ${balanceLine(leftCharge, letter.eventDate, letter.concierge)}`,
+        ]
+      : []),
     `for: ${forLine(letter)}`,
   ].join("\n");
 }
@@ -196,6 +221,8 @@ export type BalanceReminder = {
   /** the client's proposal, which opens on the invoice */
   payUrl: string;
   eventType?: string;
+  /** floral concierge: the date is the start date, and the second half is due 14 days after */
+  concierge?: boolean;
   /** the studio's own words, when they edited the letter before sending it */
   body?: string;
   /** the studio's saved words for this letter; the app's own when there are none */
@@ -210,12 +237,17 @@ export function balanceReminderWords(reminder: BalanceReminder) {
   return balanceReminderParts(reminder).body;
 }
 
+/** which letter a balance note is: floral concierge's second half has its own words */
+export function balanceTemplateId(when: "soon" | "today" | "now", concierge = false) {
+  if (concierge && when === "soon") return "concierge-balance-soon" as const;
+  if (concierge && when === "today") return "concierge-balance-today" as const;
+  return ({ today: "balance-today", soon: "balance-soon", now: "balance-invoice" } as const)[when];
+}
+
 /** how each balance letter reads: its eyebrow, subject, headline, and words */
 function balanceReminderParts(reminder: BalanceReminder) {
-  const due = balanceDueDate(reminder.eventDate);
-  const id = ({ today: "balance-today", soon: "balance-soon", now: "balance-invoice" } as const)[
-    reminder.when
-  ];
+  const due = balanceDueDate(reminder.eventDate, reminder.concierge);
+  const id = balanceTemplateId(reminder.when, reminder.concierge);
   const words = templateWords(reminder.template ?? defaultEmailTemplate(id), {
     name: templateFirstName(reminder.clientName),
     occasion: reminder.occasion,
@@ -237,10 +269,16 @@ export function balanceReminderHtml(reminder: BalanceReminder, origin?: string) 
     body: reminder.body ?? body,
     facts: [
       { label: "invoice", value: reminder.invoiceNumber },
-      { label: "balance", value: balanceLine(reminder.balanceCents, reminder.eventDate) },
+      {
+        label: reminder.concierge ? "remaining balance" : "balance",
+        value: balanceLine(reminder.balanceCents, reminder.eventDate, reminder.concierge),
+      },
       { label: "for", value: `${reminder.occasion} · ${letterDate(reminder.eventDate)}` },
     ],
-    button: { label: "pay the remaining balance", url: reminder.payUrl },
+    button: {
+      label: "pay remaining balance",
+      url: reminder.payUrl,
+    },
   });
 }
 

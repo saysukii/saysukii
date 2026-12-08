@@ -1,3 +1,5 @@
+import { CONCIERGE_EVENT_TYPE } from "@/lib/concierge";
+import { serviceKind, type ServiceKind } from "@/lib/service-kind";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PDFDocument } from "pdf-lib";
 
@@ -69,7 +71,7 @@ export async function ensureProduction(db: Db, inquiryId: string): Promise<Produ
 
   const inquiry = await db
     .from("inquiries")
-    .select("id, status, client_id, event_name")
+    .select("id, status, client_id, event_name, event_type, event_date")
     .eq("id", inquiryId)
     .maybeSingle();
   if (inquiry.error) throw new Error(inquiry.error.message);
@@ -84,6 +86,8 @@ export async function ensureProduction(db: Db, inquiryId: string): Promise<Produ
     .maybeSingle();
   // the event's own name when it has one, else the client's
   const name = inquiry.data.event_name?.trim() || defaultProjectName(client.data ?? {});
+  // floral concierge is the studio's alone: no crew, schedule, or sharing
+  const concierge = inquiry.data.event_type === CONCIERGE_EVENT_TYPE;
 
   // two tabs opening at once can race for the same address; the second takes the next one
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -101,6 +105,7 @@ export async function ensureProduction(db: Db, inquiryId: string): Promise<Produ
         project_name: name,
         studio_address: STUDIO_ADDRESS,
         dress_code: DEFAULT_DRESS_CODE,
+        ...(concierge ? { has_team: false } : {}),
       })
       .select("*")
       .single();
@@ -505,6 +510,10 @@ export type ProductionListing = {
   /** first names of who's on it */
   people: string[];
   team_open: boolean;
+  /** floral concierge: listed once booked, but its page isn't open yet */
+  locked?: boolean;
+  /** the kind of work: wedding, event, delivery, or floral concierge */
+  kind?: ServiceKind;
 };
 
 /**
@@ -519,11 +528,12 @@ export type ProductionListing = {
 export async function studioSchedule(admin: Db): Promise<StudioSchedule> {
   const booked = await admin
     .from("inquiries")
-    .select("id, event_date, event_date_tbd, message, venue_id, venue_text")
+    .select("id, event_type, event_date, event_date_tbd, message, venue_id, venue_text")
     .eq("status", "booked")
     .eq("archived", false);
   if (booked.error) throw new Error(booked.error.message);
-  const inquiries = booked.data ?? [];
+  // floral concierge's productions aren't open yet, so they stay off the schedule
+  const inquiries = (booked.data ?? []).filter((row) => row.event_type !== CONCIERGE_EVENT_TYPE);
   const ids = inquiries.map((row) => row.id);
   const since = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const [productions, days, shifts, venues, profiles] = await Promise.all([
@@ -591,7 +601,7 @@ export async function studioSchedule(admin: Db): Promise<StudioSchedule> {
 export async function allProductions(admin: Db): Promise<ProductionListing[]> {
   const booked = await admin
     .from("inquiries")
-    .select("id, client_id, event_date, event_date_tbd, message, venue_id, venue_text")
+    .select("id, client_id, event_type, event_date, event_date_tbd, message, venue_id, venue_text")
     .eq("status", "booked")
     .eq("archived", false);
   if (booked.error) throw new Error(booked.error.message);
@@ -665,6 +675,8 @@ export async function allProductions(admin: Db): Promise<ProductionListing[]> {
           .map((row) => firstOf.get(row.profile_id) ?? "")
           .filter(Boolean),
         team_open: teamCanOpen(status),
+        locked: inquiry.event_type === CONCIERGE_EVENT_TYPE,
+        kind: serviceKind(inquiry.event_type),
       };
     })
     .sort((a, b) => (a.first ?? "9").localeCompare(b.first ?? "9"));
@@ -947,6 +959,10 @@ export async function shareProduction(
   now = Date.now(),
 ) {
   const at = new Date(now).toISOString();
+  // once a production is done (its last day has ended), nothing more goes to the team from it
+  if (!(await productionStillOpen(admin, inquiryId))) {
+    throw new Error("this production is done, so nothing is shared from it anymore.");
+  }
   const [production, crew, shifts, tasks] = await Promise.all([
     admin.from("productions").select("*").eq("inquiry_id", inquiryId).maybeSingle(),
     admin

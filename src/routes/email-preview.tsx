@@ -109,7 +109,63 @@ const loadEmailPreviews = createServerFn({ method: "GET" })
       { cara: { cents: 2800, per: "hour" }, nina: { cents: 40000, per: "production" } },
     );
     const productionUrl = `${origin}/production/lumen-studio-live-labs`;
+    // floral concierge on 50 / 50: $650 a month from 12/16, the first half paid when she signed
+    const concierge = {
+      clientName: "Ana Ruiz",
+      invoiceNumber: "SS120",
+      amountCents: 32500,
+      paidCents: 32500,
+      totalCents: 65000,
+      booking: true,
+      occasion: "floral concierge",
+      eventDate: "2026-12-16",
+      paidAt: "2026-12-07T19:00:00.000Z",
+      inquiryId: "anaruiz",
+      eventType: "subscription",
+      concierge: true,
+    };
+    const conciergeReminder = (when: "soon" | "today") =>
+      balanceReminderHtml(
+        {
+          clientName: "Ana Ruiz",
+          invoiceNumber: "SS120",
+          balanceCents: 32500,
+          occasion: "floral concierge",
+          eventDate: "2026-12-16",
+          when,
+          payUrl: `${origin}/ana-ruiz`,
+          eventType: "subscription",
+          concierge: true,
+        },
+        origin,
+      );
     return [
+      {
+        caption:
+          "to the client — floral concierge · the first payment books it (signed agreement + receipt attached)",
+        html: clientPaidHtml(concierge, origin),
+      },
+      {
+        caption: "to the studio — floral concierge · the first half books it",
+        html: studioPaidHtml(concierge, origin),
+      },
+      {
+        caption:
+          "to the client — floral concierge · the remaining balance is due in five days (9 days after the start)",
+        html: conciergeReminder("soon"),
+      },
+      {
+        caption:
+          "to the client — floral concierge · the remaining balance is due today (14 days after the start)",
+        html: conciergeReminder("today"),
+      },
+      {
+        caption: "to the client — floral concierge · the remaining balance is paid, a thank-you",
+        html: clientPaidHtml(
+          { ...concierge, booking: false, paidCents: 65000, paidAt: "2026-12-30T15:00:00.000Z" },
+          origin,
+        ),
+      },
       {
         caption:
           "to the team — invited to the studio: sent when sukii first shares a production they're on",

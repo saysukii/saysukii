@@ -1,3 +1,12 @@
+import {
+  balanceDueDay,
+  billingDueLine,
+  conciergeCanSplit,
+  conciergeDetails,
+  isConcierge,
+  type ConciergeDetails,
+} from "@/lib/concierge";
+
 export type StatementOfWork = {
   flowers: string;
   delivery: string;
@@ -7,9 +16,23 @@ export type StatementOfWork = {
   eventWhen: string;
   occasion: string;
   venue: string;
+  /** "concierge" for floral concierge, where the agreement and invoice run by the month */
+  service?: "concierge" | undefined;
+  /** floral concierge: the day the service starts (YYYY-MM-DD), which the month's billing runs from */
+  startDate?: string | undefined;
+  /** floral concierge: sent as an agreement and invoice, with no proposal to accept first */
+  agreementOnly?: boolean | undefined;
+  /** floral concierge: the client's own details, the agreement's statement of services */
+  details?: Partial<ConciergeDetails> | undefined;
 };
 
-export const STATEMENT_FIELDS: Array<{ key: keyof StatementOfWork; label: string }> = [
+/** the statement's written lines, apart from floral concierge's own settings */
+export type StatementLine = Exclude<
+  keyof StatementOfWork,
+  "service" | "startDate" | "agreementOnly" | "details"
+>;
+
+export const STATEMENT_FIELDS: Array<{ key: StatementLine; label: string }> = [
   { key: "flowers", label: "flowers / service" },
   { key: "delivery", label: "delivery" },
   { key: "taxes", label: "taxes + service" },
@@ -61,6 +84,7 @@ export function floralPackageName(occasion: string) {
   const text = occasion.trim().toLowerCase();
   if (text.includes("wedding")) return "Wedding Floral Package";
   if (text.includes("photo")) return "Photoshoot Floral Package";
+  if (text.includes("concierge")) return "Floral Concierge";
   if (text.includes("subscription")) return "Floral Subscription";
   return "Event Floral Package";
 }
@@ -77,6 +101,11 @@ function shortDay(date: Date) {
  */
 export function invoiceBookingLine(occasion: string, when: string, perProposal = true) {
   const text = occasion.trim().toLowerCase();
+  // floral concierge starts on a day and keeps going: "Floral concierge service starting 12/15/26."
+  if (text.includes("concierge")) {
+    const start = when.trim();
+    return `Floral concierge service${start ? ` starting ${start}` : ""}, billed monthly.`;
+  }
   const service = text.includes("wedding")
     ? "wedding floral service"
     : text.includes("photo")
@@ -100,6 +129,10 @@ export function statementOfWork(
     eventWhen: partial?.eventWhen ?? "",
     occasion: partial?.occasion ?? "",
     venue: partial?.venue ?? "",
+    ...(partial?.service === "concierge" ? { service: "concierge" as const } : {}),
+    ...(partial?.startDate ? { startDate: partial.startDate } : {}),
+    ...(partial?.agreementOnly ? { agreementOnly: true } : {}),
+    ...(partial?.details ? { details: partial.details } : {}),
   };
 }
 
@@ -178,13 +211,60 @@ export type FloralBlock = {
   text: string;
 };
 
+/** Say Sukii's names keep their capitals in the agreement's lowercase */
+function keepNames(text: string) {
+  return text.replace(/say sukii/gi, "Say Sukii").replace(/\bllc\b/gi, "LLC");
+}
+
+/** a sentence's first word, lowercase, unless it's a name the agreement keeps */
+const KEPT_WORDS = new Set(["Client", "Client's", "Say", "Sukii", "I"]);
+function lowerSentences(text: string) {
+  return text.replace(/(^|[.!?:]\s+)([A-Z][A-Za-z']*)/g, (whole, lead: string, word: string) =>
+    KEPT_WORDS.has(word) || /^[A-Z]{2,}$/.test(word) ? whole : lead + word.toLowerCase(),
+  );
+}
+
+/**
+ * The agreements in the studio's lowercase: titles, headings and field labels all lowercase,
+ * with names and addresses as written. The event agreement's sentences start lowercase too.
+ */
+function houseCase(blocks: FloralBlock[], sentences: boolean): FloralBlock[] {
+  return blocks.map((block) => {
+    if (
+      block.kind === "title" ||
+      block.kind === "heading" ||
+      block.kind === "subhead" ||
+      block.kind === "note"
+    )
+      return { ...block, text: keepNames(block.text.toLowerCase()) };
+    if (block.kind === "line") {
+      const at = block.text.indexOf(": ");
+      if (at < 0)
+        return block.text.endsWith(":")
+          ? { ...block, text: keepNames(block.text.toLowerCase()) }
+          : block;
+      return {
+        ...block,
+        text: keepNames(block.text.slice(0, at).toLowerCase()) + block.text.slice(at),
+      };
+    }
+    return sentences ? { ...block, text: lowerSentences(block.text) } : block;
+  });
+}
+
 export function floralAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
+  if (isConcierge(fields)) return houseCase(conciergeAgreementBlocks(fields), false);
+  return houseCase(eventAgreementBlocks(fields), true);
+}
+
+/** the wedding + event agreement, before it's set in the studio's lowercase */
+function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
   const client = fields.clientName || "Client";
   return [
     { kind: "title", text: "Floral Service Agreement" },
     {
       kind: "body",
-      text: `This Agreement is between Say Sukii, LLC (hereafter "Say Sukii" or "we"), and ${client} (hereafter "Client"), for the purpose of Say Sukii providing Statement of Work for Client. This Agreement shall become effective upon the date of both Parties' signatures below.`,
+      text: `This agreement is between Say Sukii, LLC (hereafter "Say Sukii" or "we"), and ${agreementName(client)} (hereafter "Client"), for the purpose of Say Sukii providing Statement of Work for Client. This Agreement shall become effective upon the date of both Parties' signatures below.`,
     },
     { kind: "heading", text: "Client details" },
     ...[agreementName(client), fields.clientPhone?.trim(), fields.clientEmail?.trim()]
@@ -315,6 +395,240 @@ export function floralAgreementBlocks(fields: FloralAgreementFields): FloralBloc
     { kind: "line", text: `Grand total: ${fields.total}` },
     { kind: "line", text: `Booking deposit: ${fields.deposit}` },
     { kind: "line", text: `Final payment: ${fields.balance}, due 30 days before the event` },
+  ];
+}
+
+/** "residential", "bi-weekly", "Say Sukii-owned": a chosen value as the agreement writes it */
+function choiceText(value: string) {
+  const text = value.trim();
+  if (!text) return "—";
+  return keepNames(text.toLowerCase());
+}
+
+/** a written detail, or a dash when it was left empty */
+function detailText(value: string) {
+  return value.trim() || "—";
+}
+
+/**
+ * The floral concierge service agreement + terms, in Say Sukii's own words, then the statement of
+ * services: the client's details, set on the proposal tab.
+ */
+function conciergeAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
+  const client = fields.clientName || "Client";
+  const start = fields.startDate ? formatEventWhen(fields.startDate) : "";
+  const due = balanceDueDay(fields.startDate, true);
+  // half at the start and half 14 days in, or the whole month at the start
+  const split = fields.deposit.trim() !== fields.total.trim();
+  const detail = conciergeDetails(fields.details);
+  const line = (label: string, value: string) => ({
+    kind: "line" as const,
+    text: `${label}: ${value}`,
+  });
+  const body = (text: string) => ({ kind: "body" as const, text });
+  const heading = (text: string) => ({ kind: "heading" as const, text });
+  /** a list under a passage, one point to a line */
+  const points = (items: string[]): FloralBlock[] =>
+    items.map((text) => ({ kind: "line" as const, text: `•  ${text}` }));
+  /** a written passage under its label, kept to its own lines */
+  const passage = (label: string, value: string): FloralBlock[] => [
+    { kind: "line", text: `${label}:` },
+    ...(value.trim()
+      ? value
+          .trim()
+          .split(/\n+/)
+          .map((text) => body(text))
+      : [body("—")]),
+  ];
+  // $1,000 or more a month: until they've paid, the client chooses in full or 50 / 50
+  const monthlyCents = Math.round(Number(fields.total.replace(/[^0-9.]/g, "")) * 100);
+  const billingDue = billingDueLine(
+    fields.startDate,
+    split ? true : conciergeCanSplit(monthlyCents) ? "choice" : false,
+  );
+  const name = agreementName(client);
+  return [
+    { kind: "title", text: "service agreement + terms" },
+    body(
+      'this agreement outlines the services, expectations, and mutual commitments between Say Sukii, LLC ("Say Sukii") and the Client ("Client"). It establishes the terms under which Say Sukii will provide recurring floral design, delivery, and concierge services as detailed herein.',
+    ),
+    body(
+      "our intention is to cultivate a thoughtful, seamless, and personalized floral experience through creative direction, seasonal design, and consistent care.",
+    ),
+
+    heading("client details"),
+    line("client / business name", name),
+    line("primary contact", name),
+    line("email", detailText(fields.clientEmail ?? "")),
+    line("phone", detailText(fields.clientPhone ?? "")),
+    line("service address", detailText(fields.venue)),
+    line("account type", choiceText(detail.accountType)),
+
+    heading("01. statement of services"),
+    body(
+      "Say Sukii will provide recurring floral concierge services tailored to the Client's space, aesthetic, and preferences.",
+    ),
+    body("services may include:"),
+    ...points([
+      "custom floral design using premium, seasonal blooms and curated botanicals.",
+      "delivery, placement, and styling of arrangements within designated spaces.",
+      "floral refreshes and vessel rotation, as outlined in the individual service plan.",
+      "ongoing creative direction and seasonal floral curation.",
+      "additional gifting or special occasion arrangements, when included in the agreed scope.",
+    ]),
+    body(
+      "service frequency, arrangement quantities, design specifications, locations, and recurring deliverables will be detailed in the accompanying statement of services.",
+    ),
+    body(
+      "any requests outside the agreed scope will be quoted separately and require Client approval before proceeding.",
+    ),
+
+    heading("02. design + service standards"),
+    body(
+      "Say Sukii approaches floral design as an intentional expression of beauty, connection, and environment.",
+    ),
+    body(
+      "each installation will reflect the Client's established preferences while allowing for creative interpretation and seasonal evolution. Say Sukii retains creative discretion over floral varieties, composition, and design selections while honoring the overall aesthetic established during consultation.",
+    ),
+    body(
+      "flowers are natural, seasonal products. specific varieties, colors, and quantities are subject to availability. when necessary, substitutions will be made with comparable blooms that maintain the intended design direction and quality.",
+    ),
+    body(
+      "service will be performed according to the agreed schedule and scope. floral longevity varies depending on flower variety, environmental conditions, and ongoing care. a specific lifespan cannot be guaranteed once arrangements have been installed.",
+    ),
+
+    heading("03. client responsibilities"),
+    body("to ensure a seamless service experience, Client agrees to:"),
+    ...points([
+      "provide timely access to the designated property during scheduled service visits.",
+      "communicate access instructions, building requirements, and property restrictions before service begins.",
+      "disclose relevant sensitivities, pets, or placement concerns.",
+      "provide advance notice of travel, scheduling conflicts, or requested service changes.",
+      "fulfill payment obligations according to the agreed billing schedule.",
+      "return all Say Sukii-owned vessels, containers, and rental inventory in their original condition, reasonable wear and tear excepted.",
+    ]),
+    body(
+      "any Say Sukii-owned inventory that is lost, broken, or damaged beyond reasonable wear and tear will be billed at the applicable retail replacement value. such charges will be invoiced separately and due within seven (7) days.",
+    ),
+
+    heading("04. subscription + payment terms"),
+    body(
+      "the Client agrees to the recurring service investment outlined in the accompanying statement of services.",
+    ),
+    ...points([
+      "all subscription services are structured on a calendar-month basis.",
+      "monthly subscription fees must be paid in full in advance of the upcoming service month, no later than the first day of that month.",
+      "services will commence once this agreement is signed and the initial payment has been received.",
+      "additional services, purchases, and approved upgrades will be invoiced separately.",
+      "Say Sukii reserves the right to pause scheduled services for accounts with outstanding balances until payment is received.",
+    ]),
+    body(
+      "payments made toward a service period are non-refundable once that service period has commenced, subject to the approved service pause and credit policy outlined below.",
+    ),
+    body(
+      "late payments will incur a one-time 25% late charge if payment remains outstanding more than seven (7) days past the due date.",
+    ),
+    body(
+      "any changes to the subscription investment or scope of services must be mutually approved in writing before taking effect.",
+    ),
+
+    heading("05. service frequency + additional visits"),
+    body("each calendar-month subscription includes the following standard service allocation:"),
+    ...points([
+      "monthly: one (1) scheduled service visit.",
+      "bi-weekly: two (2) scheduled service visits.",
+      "weekly: four (4) scheduled service visits.",
+    ]),
+    body(
+      "a fifth weekly visit or any additional service beyond the agreed monthly allocation is not included in the standard subscription investment.",
+    ),
+    body(
+      "when an additional service opportunity arises, Say Sukii will communicate the availability and applicable fee in advance. Client may elect to include the additional visit at the separately quoted rate.",
+    ),
+    body("additional visits will only be scheduled upon Client approval."),
+
+    heading("06. scheduling, pauses + cancellation"),
+    body("recurring services will follow the schedule established in the statement of services."),
+    ...points([
+      "requests to reschedule or pause service should be submitted at least seven (7) days before the next scheduled visit whenever possible.",
+      "rescheduling is subject to availability and cannot be guaranteed.",
+      "missed visits or last-minute cancellations by Client are not automatically credited or carried forward.",
+      "approved service pauses for travel or other temporary absences will receive a credit for prepaid scheduled services affected by the pause. credits will be applied toward future services and are not redeemable for cash.",
+      "a subscription may be paused for up to one (1) calendar month. any pause extending beyond one month will require cancellation of the existing subscription. a new service arrangement and agreement will be established when Client is ready to resume.",
+    ]),
+    body("either party may terminate this agreement with thirty (30) days' written notice."),
+    body("any outstanding balances or approved additional charges remain due upon termination."),
+    body(
+      "Say Sukii reserves the right to suspend or discontinue services in the event of nonpayment, repeated scheduling issues, or circumstances that prevent the safe or reasonable fulfillment of services.",
+    ),
+
+    heading("07. vessels + inventory"),
+    body(
+      "any vessels, containers, or decorative objects supplied by Say Sukii remain the property of Say Sukii unless otherwise purchased by Client.",
+    ),
+    body(
+      "Client-owned vessels and accessories may be incorporated into the service by mutual agreement.",
+    ),
+    body(
+      "any purchases or vessel acquisitions requested by Client will be quoted separately unless included in the agreed subscription scope.",
+    ),
+
+    heading("08. creative ownership + confidentiality"),
+    body(
+      "all original floral concepts, designs, proposals, images, floral recipes, and creative materials developed or provided by Say Sukii remain the intellectual property of Say Sukii. such materials may not be reproduced, distributed, or used commercially without prior written consent.",
+    ),
+    body(
+      "Say Sukii respects the privacy of the Client's residence or business. photography or public sharing of the Client's space or installations will require prior permission.",
+    ),
+    body(
+      "both parties agree to exercise discretion regarding confidential or proprietary information shared throughout the partnership.",
+    ),
+
+    heading("09. authorization + acknowledgment"),
+    body(
+      "by signing below, both parties acknowledge that they have reviewed and accepted the services, payment terms, and mutual commitments outlined in this agreement.",
+    ),
+    body(
+      "the accompanying statement of services and approved invoice(s) form part of the agreed service arrangement.",
+    ),
+    body(
+      "we look forward to cultivating a beautiful and lasting relationship through thoughtful vibrational design, meaningful details, and the Say Sukii experience.",
+    ),
+
+    heading("statement of services"),
+    { kind: "subhead", text: "A. Service overview" },
+    line("Account type", choiceText(detail.accountType)),
+    line("Service location", detailText(fields.venue)),
+    line("Service commencement date", start || "—"),
+    line("Subscription frequency", choiceText(detail.frequency)),
+    line("Preferred service day", detailText(detail.serviceDay)),
+    line("Preferred service window", detailText(detail.serviceWindow)),
+    { kind: "subhead", text: "B. Floral deliverables" },
+    body("the Client's subscription includes the following:"),
+    line("Number of arrangements", detailText(detail.arrangements)),
+    line("Design style / direction", detailText(detail.style)),
+    line("Design locations", detailText(detail.locations)),
+    line("Vessel arrangement", choiceText(detail.vessels)),
+    ...passage("Additional services included", detail.additionalServices),
+    ...passage("Special notes / preferences", detail.notes),
+    { kind: "subhead", text: "C. Service investment" },
+    line("Recurring subscription investment", fields.total),
+    line("Billing frequency", choiceText(detail.billingFrequency)),
+    line("Billing due date", billingDue || "—"),
+    ...(split
+      ? [
+          line(
+            "Remaining balance",
+            `${fields.balance}, 14 days after the start of each cycle${due ? `, first due ${formatEventWhen(due)}` : ""}`,
+          ),
+        ]
+      : []),
+    line("Delivery / service fees", choiceText(detail.deliveryFees)),
+    line("Applicable taxes", choiceText(detail.taxes)),
+    line("Additional services", "quoted separately"),
+    { kind: "subhead", text: "D. Additional details" },
+    ...passage("Special instructions", detail.instructions),
+    ...passage("Agreed-upon exceptions or additional terms", detail.exceptions),
   ];
 }
 

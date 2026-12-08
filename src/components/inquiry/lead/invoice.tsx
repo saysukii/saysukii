@@ -1,3 +1,4 @@
+import { balanceDueDay, CONCIERGE_PAPER, isConcierge } from "@/lib/concierge";
 import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -170,6 +171,7 @@ export function InvoicePreview({
   cardFee = false,
   discountPercent = null,
   discountName = null,
+  concierge = false,
 }: {
   clientName: string;
   clientEmail?: string;
@@ -195,10 +197,16 @@ export function InvoicePreview({
   discountPercent?: number | null;
   /** the discount's name: "returning client" */
   discountName?: string | null;
+  /** floral concierge: one month, paid in full or in two halves */
+  concierge?: boolean;
 }) {
   const dueLabel =
     dueOverride?.label ??
-    (depositCents >= totalCents && totalCents > 0 ? "due in full" : "deposit due");
+    (depositCents >= totalCents && totalCents > 0
+      ? "due in full"
+      : concierge
+        ? "first half due"
+        : "deposit due");
   const total = formatMoneyExact(totalCents);
   // the client's card carries the 4% convenience fee: on the whole, and each payment its share
   const feeCents = cardFee ? convenienceFee(totalCents) : 0;
@@ -390,7 +398,7 @@ export function InvoicePreview({
         </div>
       ) : null}
       <div>
-        <span>proposal total</span>
+        <span>{concierge ? "monthly total" : "proposal total"}</span>
         <span>{total}</span>
       </div>
       {feeCents ? (
@@ -636,8 +644,9 @@ export function PacketPreview({
           service={floralPackageName(work.occasion || work.flowers)}
           bookingLine={invoiceBookingLine(
             work.occasion || work.flowers,
-            invoiceDateLabel(work.eventWhen),
+            invoiceDateLabel(work.startDate || work.eventWhen),
           )}
+          concierge={isConcierge(work)}
           listCents={totalCents + courtesyCents}
           courtesyCents={courtesyCents}
           totalCents={totalCents}
@@ -662,6 +671,10 @@ export type SignedPacketState = {
   depositCents: number;
   /** the event's date (YYYY-MM-DD); the balance falls due 30 days before */
   eventDate: string | null;
+  /** floral concierge: the date is the start date, and the second half falls due 14 days after */
+  concierge?: boolean;
+  /** floral concierge sent without a proposal: the packet is the agreement and its invoices */
+  agreementOnly?: boolean;
   /** card payments carry the 4% convenience fee */
   cardFee?: boolean;
 };
@@ -697,10 +710,13 @@ export function SignedPacket({
   const balanceCents = Math.max(0, packet.totalCents - paidCents);
   const first = packet.payments[0] ?? null;
   const second = packet.payments[1] ?? null;
-  const balanceDue = balanceDueShort(packet.eventDate);
+  const balanceDue = balanceDueShort(packet.eventDate, packet.concierge);
+  // floral concierge pays its month in halves; an event pays a deposit, then the balance
+  const firstWord = packet.concierge ? "first half" : "deposit";
+  const restWord = packet.concierge ? "remaining balance" : "balance";
   const tabs: Array<[PacketTab, string]> = [
-    ["proposal", "proposal"],
-    ["agreement", "service agreement"],
+    ...(packet.agreementOnly ? [] : ([["proposal", "proposal"]] as Array<[PacketTab, string]>)),
+    ["agreement", packet.concierge ? CONCIERGE_PAPER : "service agreement"],
     ...(split
       ? ([
           ["invoice", "invoice 1 of 2"],
@@ -708,17 +724,17 @@ export function SignedPacket({
         ] as Array<[PacketTab, string]>)
       : ([["invoice", "invoice"]] as Array<[PacketTab, string]>)),
   ];
-  const shown = tabs.some(([key]) => key === tab) ? tab : "proposal";
+  const shown = tabs.some(([key]) => key === tab) ? tab : (tabs[0]?.[0] ?? "agreement");
   const invoiceDue =
     shown === "balance"
       ? {
-          label: balanceDue ? `balance due ${balanceDue}` : "balance due",
+          label: balanceDue ? `${restWord} due ${balanceDue}` : `${restWord} due`,
           cents: packet.totalCents - packet.depositCents,
           paidBeforeCents: packet.depositCents,
           paidOn: second?.paid_at ? formatDateNumeric(second.paid_at) : null,
         }
       : {
-          label: split ? "deposit due" : "due in full",
+          label: split ? `${firstWord} due` : "due in full",
           cents: split ? packet.depositCents : packet.totalCents,
           paidOn: first?.paid_at ? formatDateNumeric(first.paid_at) : null,
         };
@@ -729,9 +745,9 @@ export function SignedPacket({
     `signed ${formatDateNumeric(packet.signed.at)}`,
     first?.paid_at
       ? balanceCents > 0
-        ? `deposit paid ${formatDateNumeric(first.paid_at)}`
+        ? `${firstWord} paid ${formatDateNumeric(first.paid_at)}`
         : `paid in full ${formatDateNumeric(packet.payments.at(-1)?.paid_at ?? first.paid_at)}`
-      : "deposit not paid yet",
+      : `${split ? firstWord : "invoice"} not paid yet`,
     ...(first && balanceCents > 0
       ? [
           // what the client's card will be charged: the balance and its share of the 4% fee
@@ -812,10 +828,8 @@ export function SignedPacket({
   );
 }
 
-/** "02/10/27": 30 days before the event */
-function balanceDueShort(eventDate: string | null) {
-  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(eventDate ?? "");
-  if (!day) return null;
-  const due = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]) - 30));
-  return formatDateNumeric(due.toISOString());
+/** "02/10/27": 30 days before the event, or 14 days after a floral concierge start */
+function balanceDueShort(eventDate: string | null, concierge = false) {
+  const due = balanceDueDay(eventDate, concierge);
+  return due ? formatDateNumeric(`${due}T12:00:00.000Z`) : null;
 }

@@ -53,7 +53,9 @@ export function ProductionShare({
     return person ? [person] : [];
   });
   const detailsChanged = view.detailsChanged;
-  const news = reaching.length > 0 || leaving.length > 0 || detailsChanged;
+  // once the production is done, sharing is off: the studio's corrections stay its own
+  const done = !view.access.open;
+  const news = !done && (reaching.length > 0 || leaving.length > 0 || detailsChanged);
 
   const line = (id: string, standing: string, active: boolean) => {
     if (!active) return "turned off · they hear once you turn them back on in the gang";
@@ -105,16 +107,20 @@ export function ProductionShare({
         className="studio-prod-icon studio-share-button"
         disabled={!news}
         title={
-          news
-            ? sharedAt
-              ? "share the updates with the team"
-              : "share it with the team, and invite anyone not in the studio yet"
-            : "everyone has their schedule"
+          done
+            ? "this production is done, so nothing is shared from it anymore"
+            : news
+              ? sharedAt
+                ? "share the updates with the team"
+                : "share it with the team, and invite anyone not in the studio yet"
+              : "everyone has their schedule"
         }
         onClick={() => setOpen(true)}
       >
         <Send aria-hidden="true" strokeWidth={1.5} />
-        <span>{sharedAt && news ? "share updates" : "share with gang"}</span>
+        <span>
+          {done ? "done · not shared" : sharedAt && news ? "share updates" : "share with gang"}
+        </span>
       </button>
     ) : (
       // just when it was last shared, for sukii's reference

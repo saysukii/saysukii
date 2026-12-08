@@ -27,6 +27,8 @@ export const renderDemoFile = createServerFn({ method: "POST" })
         paidAt: z.string().max(40).nullable(),
         client: signer,
         studio: signer.nullable(),
+        /** floral concierge: the date is the start date, the second half due 14 days after */
+        concierge: z.boolean().optional(),
       })
       .parse(input),
   )
@@ -42,6 +44,8 @@ export const renderDemoFile = createServerFn({ method: "POST" })
       statementOfWork,
     } = await import("@/lib/floral-agreement");
     const { formatMoneyExact } = await import("@/lib/money");
+    const { balanceDueDay, serviceEndDay } = await import("@/lib/concierge");
+    const concierge = Boolean(data.concierge);
     const { renderAgreementPdf, renderReceiptPdf } = await import("@/lib/pdf.server");
     const short = (value: string | null) => {
       const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
@@ -57,6 +61,30 @@ export const renderDemoFile = createServerFn({ method: "POST" })
             eventWhen: formatEventWhen(data.eventDate),
             occasion: data.eventLabel,
             venue: data.venue ?? "",
+            ...(concierge
+              ? {
+                  service: "concierge" as const,
+                  startDate: data.eventDate ?? "",
+                  // a sample of what the studio fills in on the proposal tab
+                  details: {
+                    accountType: "residential",
+                    frequency: "weekly",
+                    serviceDay: "Thursdays",
+                    serviceWindow: "9am – 12pm",
+                    arrangements: "4",
+                    style: "quiet colors, soft and garden-loose",
+                    locations: "entry, dining table, living room, primary bath",
+                    vessels: "combination",
+                    additionalServices: "water refresh and stem care between visits",
+                    notes: "two cats at home: nothing toxic to them",
+                    billingFrequency: "monthly",
+                    deliveryFees: "included",
+                    taxes: "additional",
+                    instructions: "door code shared by text the morning of each visit",
+                    exceptions: "",
+                  },
+                }
+              : {}),
           }),
           clientName: data.clientName,
           clientPhone: data.clientPhone,
@@ -75,12 +103,17 @@ export const renderDemoFile = createServerFn({ method: "POST" })
       const listCents = data.totalCents + data.courtesyCents;
       const packageName = floralPackageName(data.eventLabel);
       const booking = invoiceBookingLine(data.eventLabel, invoiceDateLabel(data.eventDate ?? ""));
+      const conciergeEnd = concierge ? serviceEndDay(data.eventDate) : null;
+      const span = conciergeEnd
+        ? `${short(data.eventDate)} – ${short(conciergeEnd)}`
+        : short(data.eventDate);
       bytes = await renderReceiptPdf({
-        booking,
+        booking: concierge ? `Floral concierge service booked for ${span}.` : booking,
         number: data.number,
-        title: [packageName, short(data.eventDate)].filter(Boolean).join(" "),
+        title: concierge ? packageName : [packageName, span].filter(Boolean).join(" "),
         client: { name: data.clientName, email: data.clientEmail, phone: data.clientPhone },
-        eventDate: short(data.eventDate) || null,
+        eventDate: span || null,
+        ...(concierge ? { dateLabel: "Service dates", balanceLabel: "Remaining balance" } : {}),
         venue: data.venue,
         items: [
           {
@@ -102,7 +135,13 @@ export const renderDemoFile = createServerFn({ method: "POST" })
         ],
         totalCents: data.totalCents,
         payments: [{ amountCents: data.depositCents, paidOn, method: "Visa 1111" }],
-        balance: left > 0 ? { amountCents: left, due: null } : null,
+        balance:
+          left > 0
+            ? {
+                amountCents: left,
+                due: concierge ? short(balanceDueDay(data.eventDate, true)) || null : null,
+              }
+            : null,
         createdOn: paidOn,
       });
     }

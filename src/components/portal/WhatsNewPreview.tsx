@@ -3,6 +3,7 @@ import { CalendarPlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { firstName, nudgeWords, shiftAddress, type ProductionView } from "@/lib/os/production";
+import { ProductionListRow } from "@/components/production/ProductionListRow";
 import { reminderHtml } from "@/lib/os/production-email";
 import { useProductionApi } from "@/lib/production-api";
 import type { WhatsNewStep } from "@/lib/whats-new";
@@ -33,7 +34,37 @@ export function WhatsNewPreview({
 }) {
   const view = useTourProduction(production);
   if (kind === "calendar-subscribe") return <CalendarSubscribeLook />;
+  if (kind === "concierge-booked") return <ConciergeBookedLook />;
   return kind === "reminder-email" ? <ReminderEmail view={view} /> : <ShareNudge view={view} />;
+}
+
+/** a floral concierge client once their first payment is in: on the books, its page coming soon */
+function ConciergeBookedLook() {
+  return (
+    <div
+      className="studio-member-events studio-whats-new-row"
+      aria-label="a booked floral concierge"
+    >
+      <ProductionListRow
+        item={{
+          inquiry_id: "example",
+          title: "Say Sukii x Ana Ruiz",
+          project_name: "ana ruiz",
+          path: "",
+          status: "pre_production",
+          first: "2026-12-11",
+          last: "2026-12-11",
+          venue: "Coconut Grove",
+          address: "",
+          open_tasks: 0,
+          tasks: 0,
+          team_open: true,
+          locked: true,
+          kind: "concierge",
+        }}
+      />
+    </div>
+  );
 }
 
 /** what the gang sees when they tap "add to calendar" on their schedule, as a small picture */

@@ -2,7 +2,12 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useServerFn } from "@tanstack/react-start";
+
 import { supabase } from "@/integrations/supabase/client";
+import { getDevPreviewPipeline } from "@/lib/dev-preview";
+import { CONCIERGE_EVENT_TYPE } from "@/lib/concierge";
+import { listInquiryPipeline } from "@/lib/os/inquiries.functions";
 import { needsFlow } from "@/lib/os/how-we-flow";
 import { useProductionApi } from "@/lib/production-api";
 import { WhatsNewPreview } from "@/components/portal/WhatsNewPreview";
@@ -56,7 +61,15 @@ function markSeen(profileId: string, noticeId: string, devPreview: boolean) {
  * Where the tour is, kept for this tab: a production page has its own frame, so going there starts
  * the studio afresh, and the tour picks up where it was. -1 is the hello, before the first step.
  */
-type Place = { noticeId: string; step: number; production: string | null };
+type Place = {
+  noticeId: string;
+  step: number;
+  production: string | null;
+  /** the inquiry an "inquiry" step opens, on its proposal tab: "/pipeline/ana-ruiz#proposal" */
+  inquiry?: string | null;
+  /** the same inquiry's address by its id, which opens it too */
+  inquiryById?: string | null;
+};
 const placeKey = (profileId: string) => `say-sukii-whats-new-tour:${profileId}`;
 
 function keptPlace(profileId: string, noticeId: string): Place | null {
@@ -84,7 +97,14 @@ export const WHATS_NEW_OPEN_EVENT = "say-sukii-whats-new-open";
 type Box = { top: number; left: number; width: number; height: number };
 
 /** whether the admin is on the page the step lives on */
-function onPage(step: WhatsNewStep, pathname: string, search: string, production: string | null) {
+function onPage(
+  step: WhatsNewStep,
+  pathname: string,
+  search: string,
+  production: string | null,
+  inquiry: string[] | null,
+  hash = "",
+) {
   if (step.page === "schedule") {
     return (
       pathname === "/calendar" &&
@@ -92,6 +112,10 @@ function onPage(step: WhatsNewStep, pathname: string, search: string, production
     );
   }
   if (step.page === "production") return Boolean(production) && pathname === production;
+  if (step.page === "productions") return pathname === "/productions";
+  // an inquiry step needs its proposal tab open, which "#proposal" on the address does
+  if (step.page === "inquiry")
+    return hash === "proposal" && Boolean(inquiry?.some((path) => pathname === path.split("#")[0]));
   return true;
 }
 
@@ -106,6 +130,7 @@ export function WhatsNew() {
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const api = useProductionApi();
+  const fetchInquiries = useServerFn(listInquiryPipeline);
   const release = latestRelease();
   const noticeId = release ? whatsNewNoticeId(release) : "";
   const isAdmin = profile.role === "admin";
@@ -137,9 +162,40 @@ export function WhatsNew() {
     }
   }, [api]);
 
+  /** the inquiry the tour shows: a floral concierge one still being booked */
+  const pickInquiry = useCallback(async () => {
+    if (!release?.steps.some((step) => step.page === "inquiry")) return null;
+    try {
+      const rows = devPreview ? getDevPreviewPipeline() : await fetchInquiries();
+      const concierge = rows.filter(
+        // a real one: not archived, and not still waiting in "needs review"
+        (row) =>
+          row.event_type === CONCIERGE_EVENT_TYPE &&
+          !row.archived &&
+          row.detection_status !== "candidate",
+      );
+      const open = concierge.find((row) => row.status !== "booked" && row.status !== "closed");
+      // only one still being booked: a booked one's tab holds its signed papers, not the fields.
+      // with none, the steps show where the admin is, without a light
+      const pick = open;
+      return pick
+        ? { path: `/pipeline/${pick.slug || pick.id}#proposal`, byId: `/pipeline/${pick.id}` }
+        : null;
+    } catch {
+      return null;
+    }
+  }, [release, devPreview, fetchInquiries]);
+
   const begin = useCallback(async () => {
-    go({ noticeId, step: -1, production: await pickProduction() });
-  }, [go, noticeId, pickProduction]);
+    const [production, inquiry] = await Promise.all([pickProduction(), pickInquiry()]);
+    go({
+      noticeId,
+      step: -1,
+      production,
+      inquiry: inquiry?.path ?? null,
+      inquiryById: inquiry?.byId ?? null,
+    });
+  }, [go, noticeId, pickProduction, pickInquiry]);
 
   // it picks up where it was, if this tab was partway through
   useEffect(() => {
@@ -181,10 +237,23 @@ export function WhatsNew() {
 
   const current = place && release ? release.steps[place.step] : undefined;
   const here = current
-    ? onPage(current, location.pathname, location.searchStr, place?.production ?? null)
+    ? onPage(
+        current,
+        location.pathname,
+        location.searchStr,
+        place?.production ?? null,
+        place?.inquiry ? [place.inquiry, place.inquiryById ?? ""].filter(Boolean) : null,
+        location.hash,
+      )
     : true;
-  // a step whose production can't be found is shown where the admin is, without a light
-  const reachable = !current || current.page !== "production" || Boolean(place?.production);
+  // a step whose production or inquiry can't be found is shown where the admin is, without a light
+  const reachable =
+    !current ||
+    (current.page === "production"
+      ? Boolean(place?.production)
+      : current.page === "inquiry"
+        ? Boolean(place?.inquiry)
+        : true);
 
   // each step goes to its page first
   useEffect(() => {
@@ -195,6 +264,10 @@ export function WhatsNew() {
       void router.navigate({ to: "/calendar", search: { view: "productions" } });
     } else if (current.page === "production" && place.production) {
       void router.history.push(place.production);
+    } else if (current.page === "inquiry" && place.inquiry) {
+      void router.history.push(place.inquiry);
+    } else if (current.page === "productions") {
+      void router.navigate({ to: "/productions" });
     }
   }, [current, here, reachable, place, router]);
 
@@ -352,7 +425,8 @@ export function WhatsNew() {
               <p className="studio-tour-kicker">new in the studio · {release.when}</p>
               <h2 id="studio-whats-new-title">a few new things</h2>
               <p className="studio-tour-body">
-                {total} new things, mostly around productions. a quick look around.
+                {release.intro ??
+                  `${total} new things, mostly around productions. a quick look around.`}
               </p>
             </>
           ) : (

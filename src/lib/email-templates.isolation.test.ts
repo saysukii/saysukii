@@ -28,7 +28,7 @@ describe("the studio's email templates", () => {
     assert.equal(booked.subject, "your project is booked · receipt for {invoice}");
     // an empty letter isn't kept, and a letter no longer in the app is dropped
     assert.equal(templates.find((item) => item.id === "connect")!.saved, undefined);
-    assert.equal(templates.length, 10);
+    assert.equal(templates.length, 13);
   });
 
   it("knows a subject's fixed start", () => {

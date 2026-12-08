@@ -88,60 +88,60 @@ function AgreementSignatures({
 }) {
   return (
     <section className="client-packet-auth" aria-label="authorization and confirmation">
-      <h3>Authorization / confirmation</h3>
+      <h3>authorization / confirmation</h3>
 
-      <h4>Client signature</h4>
+      <h4>client signature</h4>
       <p>{AGREEMENT_CONSENT}</p>
       <div className="client-packet-auth-names">
         <NameLine
-          label="First name"
+          label="first name"
           value={signer?.first ?? ""}
           onChange={signer?.onFirst}
           autoComplete="given-name"
         />
         <NameLine
-          label="Last name"
+          label="last name"
           value={signer?.last ?? ""}
           onChange={signer?.onLast}
           autoComplete="family-name"
         />
       </div>
-      <p className="client-packet-auth-label">Signature</p>
-      <div className="client-packet-auth-box">{signature ?? <em>Sign here</em>}</div>
+      <p className="client-packet-auth-label">signature</p>
+      <div className="client-packet-auth-box">{signature ?? <em>sign here</em>}</div>
       <p className="client-packet-auth-when">
         {signedAt
-          ? `Signed ${agreementSignedLine(signedAt)}`
-          : "The date and time are recorded once the agreement is signed."}
+          ? `signed ${agreementSignedLine(signedAt)}`
+          : "the date and time are recorded once the agreement is signed."}
       </p>
 
       <h4>Say Sukii signature</h4>
       {studio ? (
         <>
           <div className="client-packet-auth-names">
-            <NameLine label="First name" value={studio.first} autoComplete="off" />
-            <NameLine label="Last name" value={studio.last} autoComplete="off" />
+            <NameLine label="first name" value={studio.first} autoComplete="off" />
+            <NameLine label="last name" value={studio.last} autoComplete="off" />
           </div>
-          <p className="client-packet-auth-label">Signature</p>
+          <p className="client-packet-auth-label">signature</p>
           <div className="client-packet-auth-box">{studio.signature}</div>
-          <p className="client-packet-auth-when">Signed {agreementSignedLine(studio.signedAt)}</p>
+          <p className="client-packet-auth-when">signed {agreementSignedLine(studio.signedAt)}</p>
         </>
       ) : (
         <>
           <div className="client-packet-auth-names">
             <span>
               {" "}
-              <small>First name</small>
+              <small>first name</small>
             </span>
             <span>
               {" "}
-              <small>Last name</small>
+              <small>last name</small>
             </span>
           </div>
-          <p className="client-packet-auth-label">Signature</p>
+          <p className="client-packet-auth-label">signature</p>
           <div className="client-packet-auth-box">
             <em>Say Sukii signs here</em>
           </div>
-          <p className="client-packet-auth-when">The date is recorded once Say Sukii signs.</p>
+          <p className="client-packet-auth-when">the date is recorded once Say Sukii signs.</p>
         </>
       )}
     </section>

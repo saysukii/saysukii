@@ -313,7 +313,7 @@ export function acceptPreviewProposal(token: string) {
   }
   current.status = "accepted";
   current.acceptedAt = new Date().toISOString();
-  current.agreement = buildAgreementContent("standard", {
+  current.agreement = buildAgreementContent({
     clientName: current.clientName,
     contactName: null,
     projectTitle: current.eventLabel,
@@ -347,10 +347,20 @@ export function signPreviewProposal(
   return current;
 }
 
-export function payPreviewProposal(token: string, method?: string, paidAt?: string) {
+export function payPreviewProposal(
+  token: string,
+  method?: string,
+  paidAt?: string,
+  /** floral concierge of $1,000 or more: the client's choice, in full or 50 / 50 */
+  pay?: "full" | "half",
+) {
   const map = readMap();
   const current = map[token];
   if (!current?.signedName) throw new Error("Sign the agreement before paying.");
+  if (pay) {
+    current.depositPercent = pay === "half" ? 50 : 100;
+    current.depositCents = pay === "half" ? Math.round(current.totalCents / 2) : current.totalCents;
+  }
   current.paid = true;
   current.paidAt = paidAt ?? new Date().toISOString();
   current.paidMethod = method ?? null;
