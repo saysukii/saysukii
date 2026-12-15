@@ -118,6 +118,7 @@ import {
 } from "@/lib/invoice-items";
 import {
   cancelInquiryInvoice,
+  peekNextInvoiceNumber,
   recordInvoicePayment,
   sendInquiryInvoice,
 } from "@/lib/os/invoices.functions";
@@ -172,6 +173,7 @@ import { NoteList, MailFace } from "@/components/inquiry/lead/thread";
 import {
   type ItemCatalog,
   type SentInvoice,
+  InvoiceNumberField,
   InvoicePreview,
   PacketPreview,
   SignedPacket,
@@ -476,6 +478,9 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const [proposalName, setProposalName] = useState("");
   const [proposalOver, setProposalOver] = useState(false);
   const [proposalAmount, setProposalAmount] = useState("");
+  // the proposal's invoice number, typed in by hand to match square; empty keeps the one it has
+  const [proposalInvoiceNo, setProposalInvoiceNo] = useState("");
+  const proposalInvoiceField = proposalInvoiceNo ? { invoice_number: proposalInvoiceNo } : {};
   const [proposalCourtesy, setProposalCourtesy] = useState("");
   const [proposalPay, setProposalPay] = useState<"deposit" | "full">("deposit");
   // the 4% convenience fee on card payments is the studio's choice, proposal by proposal
@@ -503,6 +508,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const [shareMenu, setShareMenu] = useState(false);
   const [packetOpen, setPacketOpen] = useState(false);
   const [invoiceShare, setInvoiceShare] = useState(false);
+  const [invoiceView, setInvoiceView] = useState(false);
   // the proposal and invoice letters, as edited in their previews before they send
   const [proposalWords, setProposalWords] = useState<{ subject: string; text: string } | null>(
     null,
@@ -555,6 +561,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     setProposalHref(null);
     proposalKey.current = null;
     setProposalAmount("");
+    setProposalInvoiceNo("");
     setProposalCourtesy("");
     setProposalPay("deposit");
     setProposalError("");
@@ -622,6 +629,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
     return () => window.clearTimeout(timer);
   }, [
     proposalAmount,
+    proposalInvoiceNo,
     proposalCourtesy,
     proposalDiscountMode,
     proposalDiscountName,
@@ -1270,6 +1278,18 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const sendInvoice = useServerFn(sendInquiryInvoice);
   const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft>(() => loadInvoiceDraft(id));
   const [previewInvoices, setPreviewInvoices] = useState<SentInvoice[]>([]);
+  // the number the next invoice gets (square's last plus one), shown before anything is sent
+  const fetchNextInvoiceNumber = useServerFn(peekNextInvoiceNumber);
+  const nextInvoice = useQuery({
+    queryKey: ["os", "next-invoice-number", devPreview, previewInvoices.length],
+    enabled: focus === "invoice" || focus === "proposal",
+    staleTime: 30_000,
+    queryFn: async () =>
+      devPreview
+        ? { number: `SS${String(100 + previewInvoices.length + 1)}` }
+        : fetchNextInvoiceNumber(),
+  });
+  const nextInvoiceTitle = nextInvoice.data?.number ?? "";
   useEffect(() => {
     setInvoiceDraft(loadInvoiceDraft(id));
   }, [id]);
@@ -1593,6 +1613,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         courtesy_cents: courtesyCents,
         card_fee: proposalFee,
         ...proposalDiscountFields,
+        ...proposalInvoiceField,
         deposit_percent: depositPercent,
         statement,
         file_name: file.name,
@@ -1653,6 +1674,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         courtesy_cents: courtesyCents,
         card_fee: proposalFee,
         ...proposalDiscountFields,
+        ...proposalInvoiceField,
         deposit_percent: depositPercent,
         statement,
       },
@@ -1709,6 +1731,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             courtesy_cents: courtesy,
             card_fee: proposalFee,
             ...proposalDiscountFields,
+            ...proposalInvoiceField,
             deposit_percent: deposit,
             statement: work,
             file_name: proposalName || "proposal.pdf",
@@ -1987,7 +2010,9 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
       const letter = words?.trim() || invoiceLetter().text;
       const subject = invoiceLetter().subject;
       if (devPreview) {
-        const number = `SS${String(100 + previewInvoices.length + 1)}`;
+        const number = invoiceDraft.number
+          ? invoiceTitle(invoiceDraft.number)
+          : `SS${String(100 + previewInvoices.length + 1)}`;
         setPreviewInvoices((current) => [
           {
             id: crypto.randomUUID(),
@@ -2029,9 +2054,11 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             subject,
             to: uniqueMails([client?.email, ...moreTo]),
             cc: copyTo,
+            ...(invoiceDraft.number ? { number: invoiceDraft.number } : {}),
           },
         });
         toast.success(`${sent.number} sent`);
+        void nextInvoice.refetch();
         void queryClient.invalidateQueries({ queryKey: ["os", "inquiry-workspace", id] });
       }
       editInvoice(EMPTY_INVOICE_DRAFT);
@@ -2935,6 +2962,15 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                 </div>
               )}
               <div className="studio-proposal-terms is-cards">
+                <InvoiceNumberField
+                  value={proposalInvoiceNo}
+                  placeholder={savedInvoiceTitle.replace(/^SS0*/, "")}
+                  next={savedInvoiceTitle ? "" : nextInvoiceTitle}
+                  onChange={(next) => {
+                    proposalDirty.current = true;
+                    setProposalInvoiceNo(next);
+                  }}
+                />
                 <div className="studio-proposal-money">
                   <label className="studio-ask-field">
                     <span className="studio-ask-label">
@@ -3359,7 +3395,11 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                 discountPercent={proposalDiscountFields.discount_percent}
                 depositCents={depositCents}
                 fileUrl={localProposalUrl || keptPdfUrl}
-                invoiceNumber={savedInvoiceTitle}
+                invoiceNumber={
+                  proposalInvoiceNo
+                    ? invoiceTitle(proposalInvoiceNo)
+                    : savedInvoiceTitle || nextInvoiceTitle
+                }
                 stored={
                   proposalKey.current?.startsWith("preview_")
                     ? readPreviewProposal(proposalKey.current)
@@ -3427,6 +3467,11 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             invoice
           </p>
           <div className="studio-proposal-terms is-cards">
+            <InvoiceNumberField
+              value={invoiceDraft.number ?? ""}
+              next={nextInvoiceTitle}
+              onChange={(number) => editInvoice({ number })}
+            />
             <div className="studio-proposal-money">
               <label className="studio-ask-field">
                 <span className="studio-ask-label">amount</span>
@@ -3521,7 +3566,11 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             discountName={invoiceDraft.discountName?.trim() || null}
             clientName={client?.name || "client"}
             clientEmail={client?.email ?? ""}
-            number="new invoice"
+            number={
+              invoiceDraft.number
+                ? invoiceTitle(invoiceDraft.number)
+                : nextInvoiceTitle || "new invoice"
+            }
             service={floralPackageName(work.occasion || work.flowers)}
             // an invoice of its own carries no booking line; each item can have its own detail
             bookingLine=""
@@ -3534,6 +3583,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             catalog={catalog}
             onItems={(items) => editInvoice({ items })}
             onSend={previewInvoice}
+            onPreview={() => setInvoiceView(true)}
             sending={proposalBusy || post.isPending}
             people={
               <MailPeople
@@ -3760,6 +3810,67 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         }}
         onConfirm={(payment) => markPaidMutation.mutate(payment)}
       />
+      <Dialog open={invoiceView} onOpenChange={setInvoiceView}>
+        <DialogContent
+          overlayClassName="studio-task-veil"
+          className="studio-task-modal is-packet is-invoice-view is-soft"
+          hideClose
+          onOpenAutoFocus={(event) => event.preventDefault()}
+        >
+          <div className="studio-task-head is-ask studio-packet-nav">
+            <div className="studio-proposal-preview-nav" role="tablist" aria-label="preview">
+              <button type="button" role="tab" aria-selected className="is-on">
+                invoice
+              </button>
+            </div>
+            <DialogClose className="studio-task-close" aria-label="Close">
+              <X aria-hidden="true" />
+            </DialogClose>
+          </div>
+          <DialogTitle className="sr-only">preview the invoice</DialogTitle>
+          <DialogDescription className="sr-only">
+            the invoice as the client sees it.
+          </DialogDescription>
+          <div className="client-packet is-preview">
+            <InvoicePreview
+              cardFee={Boolean(invoiceDraft.cardFee)}
+              discountPercent={invoiceDiscountPercent}
+              discountName={invoiceDraft.discountName?.trim() || null}
+              clientName={client?.name || "client"}
+              clientEmail={client?.email ?? ""}
+              number={
+                invoiceDraft.number
+                  ? invoiceTitle(invoiceDraft.number)
+                  : nextInvoiceTitle || "SS… · given on send"
+              }
+              service={floralPackageName(work.occasion || work.flowers)}
+              bookingLine=""
+              listCents={invoiceListCents}
+              courtesyCents={invoiceCourtesyCents}
+              totalCents={invoiceTotalCents}
+              depositCents={invoiceDueCents}
+              issuedOn={new Date().toISOString()}
+              items={invoiceItems}
+            />
+          </div>
+          <div className="studio-ask-foot is-pair is-spread">
+            <button type="button" className="studio-ghost" onClick={() => setInvoiceView(false)}>
+              keep editing
+            </button>
+            <button
+              type="button"
+              className="studio-today-go"
+              disabled={proposalBusy || post.isPending}
+              onClick={() => {
+                setInvoiceView(false);
+                previewInvoice();
+              }}
+            >
+              send invoice
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={invoiceShare} onOpenChange={setInvoiceShare}>
         <DialogContent
           overlayClassName="studio-task-veil"
@@ -3779,7 +3890,9 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
           <div className="studio-task-form">
             {invoiceShare ? (
               <LetterPreview
-                subject={fillTemplate(invoiceLetter().subject, { invoice: "SS…" })}
+                subject={fillTemplate(invoiceLetter().subject, {
+                  invoice: invoiceDraft.number ? invoiceTitle(invoiceDraft.number) : "SS…",
+                })}
                 body={invoiceWords ?? invoiceLetter().text}
                 onBody={setInvoiceWords}
                 href={null}

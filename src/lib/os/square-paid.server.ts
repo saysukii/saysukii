@@ -147,6 +147,10 @@ async function settleLeadInvoice(payment: SquareCompletedPayment, options: Settl
       ...(status === "paid" ? { paid_at: new Date().toISOString() } : {}),
     })
     .eq("id", row.id);
+  if (square.paidCents > 0) {
+    const { bookFromInvoice } = await import("@/lib/os/invoice-paid.server");
+    await bookFromInvoice(row.inquiry_id);
+  }
   const { refreshInquirySummarySafe } = await import("@/lib/os/inquiry-summary.server");
   await refreshInquirySummarySafe(supabaseAdmin, row.inquiry_id);
   return true;

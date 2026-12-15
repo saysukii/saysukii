@@ -21,6 +21,8 @@ export type InvoiceDraft = {
   cardFee?: boolean;
   /** the discount's name: "returning client" */
   discountName?: string;
+  /** typed in by hand to match square (digits); empty takes the next in line */
+  number?: string;
 };
 
 export const EMPTY_INVOICE_DRAFT: InvoiceDraft = {

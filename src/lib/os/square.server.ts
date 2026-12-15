@@ -427,36 +427,44 @@ export async function createSquareInvoice(input: {
   return { invoiceId: draft.invoice.id, orderId, url };
 }
 
-/** Where a square invoice stands: what's been paid, and whether it's done. */
 /**
- * The highest invoice number in square, counting ones made there by hand ("SS-750" is 750), so the
- * studio's next number steps past it. Zero when square can't be read.
+ * The highest invoice number in square, every page of it and the ones made there by hand
+ * ("SS-126" and "126" are both 126), so the studio's next number picks up right after it.
  */
 export async function highestSquareInvoiceNumber() {
   const locationId = process.env["SQUARE_LOCATION_ID"];
-  if (!locationId) return 0;
-  const response = await squareRequest<{ invoices?: Array<{ invoice_number?: string }> }>(
-    "/v2/invoices/search",
-    {
+  if (!locationId) throw new Error("SQUARE_LOCATION_ID is not set");
+  const auth = { Authorization: `Bearer ${await squareAccessToken()}` };
+  let highest = 0;
+  let cursor: string | undefined;
+  // 200 a page; 25 pages is far past the studio's history
+  for (let page = 0; page < 25; page += 1) {
+    const response = await squareRequest<{
+      invoices?: Array<{ invoice_number?: string }>;
+      cursor?: string;
+    }>("/v2/invoices/search", {
       method: "POST",
-      headers: { Authorization: `Bearer ${await squareAccessToken()}` },
+      headers: auth,
       body: JSON.stringify({
         query: {
           filter: { location_ids: [locationId] },
           sort: { field: "INVOICE_SORT_DATE", order: "DESC" },
         },
         limit: 200,
+        ...(cursor ? { cursor } : {}),
       }),
-    },
-  );
-  return Math.max(
-    0,
-    ...(response.invoices ?? []).map(
-      (invoice) => Number(invoice.invoice_number?.match(/(\d+)\s*$/)?.[1] ?? 0) || 0,
-    ),
-  );
+    });
+    for (const invoice of response.invoices ?? []) {
+      const count = Number(invoice.invoice_number?.match(/(\d+)\s*$/)?.[1] ?? 0) || 0;
+      if (count > highest) highest = count;
+    }
+    cursor = response.cursor;
+    if (!cursor) break;
+  }
+  return highest;
 }
 
+/** Where a square invoice stands: what's been paid, and whether it's done. */
 export async function readSquareInvoice(invoiceId: string) {
   const response = await squareRequest<{
     invoice?: {

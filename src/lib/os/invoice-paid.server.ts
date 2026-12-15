@@ -81,6 +81,7 @@ export async function settleInquiryInvoicePayment(
     })
     .eq("id", row.id);
   if (saveError) throw new Error(saveError.message);
+  await bookFromInvoice(row.inquiry_id);
 
   if (options.sendReceipt !== false) {
     await sendInvoiceReceipt(
@@ -95,6 +96,26 @@ export async function settleInquiryInvoicePayment(
   }
   const { refreshInquirySummarySafe } = await import("./inquiry-summary.server");
   await refreshInquirySummarySafe(supabaseAdmin, row.inquiry_id);
+}
+
+/**
+ * An invoice sent on its own can be the client's first payment, with no proposal before it: once
+ * anything is paid on it, a lead that isn't booked yet is booked. An add-on for a client who's
+ * already booked, or a lead that was closed, is left as it is.
+ */
+export async function bookFromInvoice(inquiryId: string) {
+  const { data: inquiry, error } = await supabaseAdmin
+    .from("inquiries")
+    .select("status, booked_at")
+    .eq("id", inquiryId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!inquiry || inquiry.status === "booked" || inquiry.status === "closed") return;
+  const { error: bookError } = await supabaseAdmin
+    .from("inquiries")
+    .update({ status: "booked", booked_at: inquiry.booked_at ?? new Date().toISOString() })
+    .eq("id", inquiryId);
+  if (bookError) throw new Error(bookError.message);
 }
 
 async function sendInvoiceReceipt(

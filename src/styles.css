@@ -7264,6 +7264,27 @@ button.studio-metric:hover {
   justify-self: end;
 }
 
+/* preview on the left, send on the right, like the proposal's */
+.studio-invoice-send-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+.studio-invoice-send-foot.is-spread {
+  justify-content: space-between;
+}
+
+/* the invoice on its own in the preview, as the client sees it */
+.studio-task-modal.is-invoice-view {
+  max-width: 40rem;
+}
+
+.client-packet.is-preview .studio-invoice-preview {
+  padding-top: 4px;
+}
+
 .studio-mail-people {
   display: grid;
   gap: 8px;
@@ -10949,6 +10970,49 @@ button.studio-metric:hover {
   min-width: 0;
   padding-left: 6px;
   background: transparent;
+}
+
+/* the invoice number: one quiet line above the money, SS- then the digits on a dashed line */
+.studio-invoice-no {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 13px;
+  font-weight: 300;
+}
+
+.studio-invoice-no-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.studio-invoice-no-value input {
+  width: 4.5ch;
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0.02em;
+}
+
+.studio-invoice-no-value input:focus {
+  outline: none;
+  border-bottom-style: solid;
+}
+
+.studio-invoice-no-value input::placeholder {
+  color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+.studio-invoice-no-value input:disabled {
+  opacity: 0.55;
 }
 
 /* a discount given as dollars or a percentage: the sign switches between them */

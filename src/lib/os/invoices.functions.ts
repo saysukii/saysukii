@@ -42,6 +42,8 @@ export const sendInquiryInvoice = createServerFn({ method: "POST" })
         subject: z.string().trim().max(300).optional(),
         to: z.array(z.string().trim().email().max(200)).max(12).optional().default([]),
         cc: z.array(z.string().trim().email().max(200)).max(12).optional().default([]),
+        /** typed in by hand to match square; empty takes the next in line */
+        number: z.string().trim().max(20).optional(),
       })
       .parse(input),
   )
@@ -72,8 +74,11 @@ export const sendInquiryInvoice = createServerFn({ method: "POST" })
       throw new Error("this client needs an email address before you can invoice them.");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { claimInvoiceNumber } = await import("@/lib/os/invoice-number.server");
-    const number = await claimInvoiceNumber();
+    const { claimInvoiceNumber, typedInvoiceNumber } =
+      await import("@/lib/os/invoice-number.server");
+    const number = data.number?.trim()
+      ? await typedInvoiceNumber(data.number)
+      : await claimInvoiceNumber();
 
     // the invoice gets its own page in the app, paid in the same pop-up as a proposal's;
     // square sees the payment as an itemized order numbered like the invoice (SS-751)
@@ -230,4 +235,15 @@ export const cancelInquiryInvoice = createServerFn({ method: "POST" })
     const { refreshInquirySummarySafe } = await import("@/lib/os/inquiry-summary.server");
     await refreshInquirySummarySafe(supabaseAdmin, row.inquiry_id);
     return { number: row.number };
+  });
+
+/**
+ * The number the next invoice would get, shown on the invoice and proposal tabs so the studio knows
+ * it before sending. Only looked at: nothing is held, so it can still change if square moves first.
+ */
+export const peekNextInvoiceNumber = createServerFn({ method: "GET" })
+  .middleware([requireAccess("inquiries")])
+  .handler(async () => {
+    const { claimInvoiceNumber } = await import("@/lib/os/invoice-number.server");
+    return { number: await claimInvoiceNumber() };
   });

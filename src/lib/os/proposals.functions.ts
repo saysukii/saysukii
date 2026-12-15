@@ -233,6 +233,8 @@ const importInput = z
     /** the discount's name and percentage, so the invoice reads "returning client (10%)" */
     discount_label: z.string().trim().max(80).nullable().optional(),
     discount_percent: z.number().min(0).max(100).nullable().optional(),
+    /** typed in by hand to match square; empty keeps the one it has, or the next in line */
+    invoice_number: z.string().trim().max(20).optional(),
   })
   // floral concierge can go out as an agreement and invoice alone, with no proposal pdf
   .refine(
@@ -465,7 +467,9 @@ export const importProposalPdf = createServerFn({ method: "POST" })
       .eq("id", proposalId);
     if (updateError) throw new Error(updateError.message);
     const invoiceNumber =
-      data.total_cents > 0 ? await ensureInvoiceNumber(proposalId, deposit) : null;
+      data.total_cents > 0
+        ? await ensureInvoiceNumber(proposalId, deposit, data.invoice_number)
+        : null;
     await refreshInquirySummarySafe(context.supabase, inquiry.id);
     return {
       id: proposalId,
@@ -2014,23 +2018,27 @@ async function ensureDepositInvoice(bundle: ProposalBundle) {
   return paymentLink;
 }
 
-async function ensureInvoiceNumber(proposalId: string, amountCents: number) {
+async function ensureInvoiceNumber(proposalId: string, amountCents: number, typed?: string) {
   const existing = await supabaseAdmin
     .from("invoices")
-    .select("id, number")
+    .select("id, number, status")
     .eq("proposal_id", proposalId)
     .maybeSingle();
   if (existing.error) throw new Error(existing.error.message);
+  const { claimInvoiceNumber, typedInvoiceNumber } = await import("./invoice-number.server");
   if (existing.data) {
-    const number = invoiceTitle(existing.data.number);
+    let number = invoiceTitle(existing.data.number);
+    // a number typed in by hand replaces it, until something's been paid on it
+    if (typed?.trim() && existing.data.status === "unpaid") {
+      number = await typedInvoiceNumber(typed, { invoiceId: existing.data.id });
+    }
     const patch: { amount_cents: number; number?: string } = { amount_cents: amountCents };
     if (number !== existing.data.number) patch.number = number;
     const { error } = await supabaseAdmin.from("invoices").update(patch).eq("id", existing.data.id);
     if (error) throw new Error(error.message);
     return number;
   }
-  const { claimInvoiceNumber } = await import("./invoice-number.server");
-  const number = await claimInvoiceNumber();
+  const number = typed?.trim() ? await typedInvoiceNumber(typed) : await claimInvoiceNumber();
   const { error } = await supabaseAdmin.from("invoices").insert({
     proposal_id: proposalId,
     number,

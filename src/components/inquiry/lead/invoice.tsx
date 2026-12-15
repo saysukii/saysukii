@@ -162,6 +162,7 @@ export function InvoicePreview({
   issuedOn,
   clientEmail = "",
   onSend,
+  onPreview,
   sending = false,
   people,
   items = [],
@@ -184,6 +185,8 @@ export function InvoicePreview({
   depositCents: number;
   issuedOn: string;
   onSend?: () => void;
+  /** opens the invoice the way the client will see it, before the letter */
+  onPreview?: () => void;
   sending?: boolean;
   people?: ReactNode;
   items?: InvoiceItem[];
@@ -458,12 +461,58 @@ export function InvoicePreview({
       {onSend ? (
         <div className="studio-invoice-send">
           {people}
-          <button type="button" className="studio-today-go" disabled={sending} onClick={onSend}>
-            {sending ? "sending" : "send invoice"}
-          </button>
+          <div className={cn("studio-invoice-send-foot", onPreview && "is-spread")}>
+            {onPreview ? (
+              <button type="button" className="studio-proposal-preview" onClick={onPreview}>
+                preview
+              </button>
+            ) : null}
+            <button type="button" className="studio-today-go" disabled={sending} onClick={onSend}>
+              {sending ? "sending" : "send invoice"}
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The invoice number, typed in by hand so it lines up with square. Digits only: square writes it
+ * SS-751. Left empty, the next number in line is given when it's saved or sent.
+ */
+export function InvoiceNumberField({
+  value,
+  onChange,
+  placeholder,
+  next,
+  disabled = false,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  /** the number it has now, or the one it would get */
+  placeholder?: string;
+  /** the number it gets if none is typed: "SS127", from square's last plus one */
+  next?: string;
+  disabled?: boolean;
+}) {
+  const nextDigits = next?.match(/(\d+)$/)?.[1]?.replace(/^0+(?=\d)/, "") ?? "";
+  // one quiet line above the money: the next number in line sits in the box until one is typed
+  return (
+    <label className="studio-invoice-no">
+      <span className="studio-ask-label">invoice no.</span>
+      <span className="studio-invoice-no-value">
+        <span aria-hidden="true">SS-</span>
+        <input
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 7))}
+          placeholder={placeholder || nextDigits || "next"}
+          inputMode="numeric"
+          aria-label="invoice number"
+        />
+      </span>
+    </label>
   );
 }
 
