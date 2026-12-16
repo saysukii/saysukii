@@ -35,7 +35,35 @@ export function WhatsNewPreview({
   const view = useTourProduction(production);
   if (kind === "calendar-subscribe") return <CalendarSubscribeLook />;
   if (kind === "concierge-booked") return <ConciergeBookedLook />;
+  if (kind === "invoice-agreement") return <InvoiceAgreementLook />;
   return kind === "reminder-email" ? <ReminderEmail view={view} /> : <ShareNudge view={view} />;
+}
+
+/** the invoice tab for a client with no proposal: the invoice, with its statement of work */
+function InvoiceAgreementLook() {
+  return (
+    <div
+      className="studio-whats-new-invoice"
+      aria-label="the invoice tab, with the service agreement"
+    >
+      <p className="studio-whats-new-invoice-kicker">invoice · ss-757</p>
+      <div className="studio-whats-new-invoice-row">
+        <span>amount</span>
+        <b>$2,000.00</b>
+      </div>
+      <div className="studio-whats-new-invoice-row">
+        <span>pay</span>
+        <b>in full</b>
+      </div>
+      <p className="studio-whats-new-invoice-kicker">statement of work</p>
+      <p className="studio-whats-new-invoice-box">
+        (10) high-top arrangements
+        <br />
+        delivery, set up + strike included
+      </p>
+      <p className="studio-whats-new-invoice-note">sends as: your service agreement + invoice</p>
+    </div>
+  );
 }
 
 /** a floral concierge client once their first payment is in: on the books, its page coming soon */

@@ -82,7 +82,8 @@ export function AddOnInvoice({ token }: { token: string }) {
           <div className="client-invoice-who">
             <div>
               <p>bill to</p>
-              <b>{data.clientName}</b>
+              <b>{data.clientCompany || data.clientName}</b>
+              {data.clientCompany ? <span>attn: {data.clientName}</span> : null}
               {data.clientEmail ? <span>{data.clientEmail}</span> : null}
             </div>
             <div>

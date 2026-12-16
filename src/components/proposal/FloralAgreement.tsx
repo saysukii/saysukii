@@ -6,7 +6,29 @@ import {
   agreementSignedLine,
   floralAgreementBlocks,
   type FloralAgreementFields,
+  type FloralBlock,
 } from "@/lib/floral-agreement";
+
+/** the agreement's blocks in runs: what's filled in for the client sits together in a pink box */
+function agreementRuns(blocks: FloralBlock[]) {
+  const runs: Array<{ box: boolean; blocks: FloralBlock[] }> = [];
+  for (const block of blocks) {
+    const box = Boolean(block.box);
+    const last = runs[runs.length - 1];
+    if (last && last.box === box) last.blocks.push(block);
+    else runs.push({ box, blocks: [block] });
+  }
+  return runs;
+}
+
+function AgreementBlock({ block }: { block: FloralBlock }) {
+  if (block.kind === "title") return <h2>{block.text}</h2>;
+  if (block.kind === "heading") return <h3>{block.text}</h3>;
+  if (block.kind === "subhead") return <p className="is-subhead">{block.text}</p>;
+  if (block.kind === "note") return <p className="is-note">{block.text}</p>;
+  if (block.kind === "line") return <p className="is-line">{block.text}</p>;
+  return <p>{block.text}</p>;
+}
 
 export type SignerNames = {
   first: string;
@@ -41,29 +63,17 @@ export function FloralAgreement({
   return (
     <article className="client-packet-agreement">
       <Wordmark tone="ink" className="client-packet-mark is-center" />
-      {floralAgreementBlocks(fields).map((block, index) => {
-        if (block.kind === "title") return <h2 key={index}>{block.text}</h2>;
-        if (block.kind === "heading") return <h3 key={index}>{block.text}</h3>;
-        if (block.kind === "subhead")
-          return (
-            <p key={index} className="is-subhead">
-              {block.text}
-            </p>
-          );
-        if (block.kind === "note")
-          return (
-            <p key={index} className="is-note">
-              {block.text}
-            </p>
-          );
-        if (block.kind === "line")
-          return (
-            <p key={index} className="is-line">
-              {block.text}
-            </p>
-          );
-        return <p key={index}>{block.text}</p>;
-      })}
+      {agreementRuns(floralAgreementBlocks(fields)).map((run, index) =>
+        run.box ? (
+          <div key={index} className="client-packet-box">
+            {run.blocks.map((block, at) => (
+              <AgreementBlock key={at} block={block} />
+            ))}
+          </div>
+        ) : (
+          run.blocks.map((block, at) => <AgreementBlock key={`${index}-${at}`} block={block} />)
+        ),
+      )}
       <AgreementSignatures
         signer={signer}
         signature={signature}

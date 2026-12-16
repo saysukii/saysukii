@@ -5,10 +5,12 @@ import { createPortal } from "react-dom";
 import { useServerFn } from "@tanstack/react-start";
 
 import { supabase } from "@/integrations/supabase/client";
-import { getDevPreviewPipeline } from "@/lib/dev-preview";
+import { getDevPreviewInquiryWorkspace, getDevPreviewPipeline } from "@/lib/dev-preview";
 import { CONCIERGE_EVENT_TYPE } from "@/lib/concierge";
 import { listInquiryPipeline } from "@/lib/os/inquiries.functions";
+import { statementFromNotes } from "@/lib/floral-agreement";
 import { needsFlow } from "@/lib/os/how-we-flow";
+import { previewProposalForInquiry } from "@/lib/preview-proposals";
 import { useProductionApi } from "@/lib/production-api";
 import { WhatsNewPreview } from "@/components/portal/WhatsNewPreview";
 import { useStudioSession } from "@/lib/studio-session";
@@ -69,6 +71,10 @@ type Place = {
   inquiry?: string | null;
   /** the same inquiry's address by its id, which opens it too */
   inquiryById?: string | null;
+  /** the inquiry an "invoice" step opens, on its invoice tab: "/pipeline/maya-santos#invoice" */
+  invoice?: string | null;
+  /** the same inquiry's address by its id */
+  invoiceById?: string | null;
 };
 const placeKey = (profileId: string) => `say-sukii-whats-new-tour:${profileId}`;
 
@@ -104,6 +110,7 @@ function onPage(
   production: string | null,
   inquiry: string[] | null,
   hash = "",
+  invoice: string[] | null = null,
 ) {
   if (step.page === "schedule") {
     return (
@@ -116,6 +123,9 @@ function onPage(
   // an inquiry step needs its proposal tab open, which "#proposal" on the address does
   if (step.page === "inquiry")
     return hash === "proposal" && Boolean(inquiry?.some((path) => pathname === path.split("#")[0]));
+  // an invoice step needs its invoice tab open, which "#invoice" on the address does
+  if (step.page === "invoice")
+    return hash === "invoice" && Boolean(invoice?.some((path) => pathname === path.split("#")[0]));
   return true;
 }
 
@@ -186,16 +196,66 @@ export function WhatsNew() {
     }
   }, [release, devPreview, fetchInquiries]);
 
+  /**
+   * the inquiry an invoice step shows: one still in its first conversations, with no proposal sent
+   * and nothing signed, so its invoice tab carries the service agreement. Floral concierge has its
+   * own flow, and leads waiting in "needs review" aren't real ones yet.
+   */
+  const pickInvoiceInquiry = useCallback(async () => {
+    if (!release?.steps.some((step) => step.page === "invoice")) return null;
+    try {
+      const rows = devPreview ? getDevPreviewPipeline() : await fetchInquiries();
+      // any proposal, a draft too, keeps the agreement with the proposal: those are left out. An
+      // invoice already sent with its agreement is still on the invoice tab, so it can be shown
+      const withProposal = new Set<string>();
+      if (devPreview) {
+        for (const row of rows) {
+          const kept = previewProposalForInquiry(row.id);
+          // the sample data's own proposals count too
+          const sample = getDevPreviewInquiryWorkspace(row.id)?.proposals.length ?? 0;
+          if ((kept && !kept.work?.agreementOnly) || (!kept && sample > 0))
+            withProposal.add(row.id);
+        }
+      } else {
+        const { data } = await supabase
+          .from("proposals")
+          .select("inquiry_id, notes")
+          .eq("archived", false);
+        for (const row of data ?? [])
+          if (!statementFromNotes(row.notes)?.agreementOnly) withProposal.add(row.inquiry_id);
+      }
+      const pick = rows.find(
+        (row) =>
+          !withProposal.has(row.id) &&
+          row.event_type !== CONCIERGE_EVENT_TYPE &&
+          !row.archived &&
+          row.detection_status !== "candidate" &&
+          (row.status === "new" || row.status === "contacted" || row.status === "in_conversation"),
+      );
+      return pick
+        ? { path: `/pipeline/${pick.slug || pick.id}#invoice`, byId: `/pipeline/${pick.id}` }
+        : null;
+    } catch {
+      return null;
+    }
+  }, [release, devPreview, fetchInquiries]);
+
   const begin = useCallback(async () => {
-    const [production, inquiry] = await Promise.all([pickProduction(), pickInquiry()]);
+    const [production, inquiry, invoice] = await Promise.all([
+      pickProduction(),
+      pickInquiry(),
+      pickInvoiceInquiry(),
+    ]);
     go({
       noticeId,
       step: -1,
       production,
       inquiry: inquiry?.path ?? null,
       inquiryById: inquiry?.byId ?? null,
+      invoice: invoice?.path ?? null,
+      invoiceById: invoice?.byId ?? null,
     });
-  }, [go, noticeId, pickProduction, pickInquiry]);
+  }, [go, noticeId, pickProduction, pickInquiry, pickInvoiceInquiry]);
 
   // it picks up where it was, if this tab was partway through
   useEffect(() => {
@@ -244,6 +304,7 @@ export function WhatsNew() {
         place?.production ?? null,
         place?.inquiry ? [place.inquiry, place.inquiryById ?? ""].filter(Boolean) : null,
         location.hash,
+        place?.invoice ? [place.invoice, place.invoiceById ?? ""].filter(Boolean) : null,
       )
     : true;
   // a step whose production or inquiry can't be found is shown where the admin is, without a light
@@ -253,7 +314,9 @@ export function WhatsNew() {
       ? Boolean(place?.production)
       : current.page === "inquiry"
         ? Boolean(place?.inquiry)
-        : true);
+        : current.page === "invoice"
+          ? Boolean(place?.invoice)
+          : true);
 
   // each step goes to its page first
   useEffect(() => {
@@ -266,6 +329,8 @@ export function WhatsNew() {
       void router.history.push(place.production);
     } else if (current.page === "inquiry" && place.inquiry) {
       void router.history.push(place.inquiry);
+    } else if (current.page === "invoice" && place.invoice) {
+      void router.history.push(place.invoice);
     } else if (current.page === "productions") {
       void router.navigate({ to: "/productions" });
     }
@@ -375,7 +440,13 @@ export function WhatsNew() {
   const gap = 14;
   const edge = 16;
   const screen = studioViewport();
-  const preview = hello ? undefined : current?.preview;
+  // with no inquiry to open, an invoice step shows a picture of the invoice tab in its card instead
+  const preview = hello
+    ? undefined
+    : (current?.preview ??
+      (current?.page === "invoice" && !place.invoice && place.step === 0
+        ? "invoice-agreement"
+        : undefined));
   // the reminder email gets room to read; the nudge's toast is about a toast wide
   const roomy = preview === "reminder-email" ? 500 : preview ? 400 : hello ? 380 : 340;
   const width = Math.min(roomy, screen.width - edge * 2);

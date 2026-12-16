@@ -19,6 +19,8 @@ const ROSE = rgb(0.871, 0.651, 0.678);
 const CREAM = rgb(0.953, 0.922, 0.894);
 const LINE = rgb(0.878, 0.827, 0.796);
 const PINK = rgb(1, 0.302, 0.58);
+/** the light pink behind what's filled in for the client, like the studio's own agreement */
+const AGREEMENT_BOX = rgb(0.984, 0.918, 0.957);
 const BLUSH = rgb(1, 0.859, 0.859);
 const BLUSH_LINE = rgb(0.97, 0.75, 0.79);
 const SOFT = rgb(1, 0.973, 0.976);
@@ -357,6 +359,17 @@ export async function renderAgreementPdf(args: {
   const widthOf = (value: string, size: number, font: PDFFont, spacing = 0) =>
     font.widthOfTextAtSize(value, size) + spacing * Math.max(0, value.length - 1);
 
+  // the pink box reaches a little past the text on each side, as on the client's page
+  const boxPad = px(14);
+  const band = (top: number, height: number) =>
+    page.drawRectangle({
+      x: M - boxPad,
+      y: top - height,
+      width: contentW + boxPad * 2,
+      height,
+      color: AGREEMENT_BOX,
+    });
+
   /** one block of text: css margins collapse, lines are 1.6 tall, a long block breaks across pages */
   const block = (
     value: string,
@@ -372,6 +385,8 @@ export async function renderAgreementPdf(args: {
       color?: ReturnType<typeof rgb>;
       center?: boolean;
       italic?: boolean;
+      /** inside the pink box: the band runs behind the gap above and each line */
+      fill?: boolean;
     },
   ) => {
     const size = px(style.size);
@@ -379,10 +394,13 @@ export async function renderAgreementPdf(args: {
     const shown = style.upper ? value.toUpperCase() : value;
     const lineHeight = size * 1.6;
     const lines = wrap(shown, style.font, size, contentW - spacing * 40);
+    const before = y;
     y -= Math.max(gapAfter, px(style.top));
+    if (style.fill && before > y) band(before, before - y);
     lines.forEach((line, index) => {
       // a heading stays with the line after it
       room(index === 0 && (style.upper || style.keep) ? lineHeight * 3 : lineHeight);
+      if (style.fill) band(y, lineHeight);
       const lineWidth = widthOf(line, size, style.font, spacing);
       text(line, style.center ? (PAGE_W - lineWidth) / 2 : M, y - size * 1.12, size, style.font, {
         ...(style.color ? { color: style.color } : {}),
@@ -404,16 +422,61 @@ export async function renderAgreementPdf(args: {
     gapAfter = px(22);
   }
 
+  let boxed = false;
   for (const item of args.blocks) {
+    const fill = Boolean(item.box);
+    if (fill && !boxed) {
+      // the box opens: a gap before it, then its top padding
+      y -= Math.max(gapAfter, px(12));
+      room(boxPad + px(60));
+      band(y, px(12));
+      y -= px(12);
+      gapAfter = 0;
+    } else if (!fill && boxed) {
+      band(y, px(8));
+      y -= px(8);
+      gapAfter = Math.max(gapAfter, px(16));
+    }
+    boxed = fill;
+    const inBox = fill ? { fill: true } : {};
     if (item.kind === "title")
-      block(item.text, { size: 18, font: medium, top: 0, bottom: 16, spacing: 0.02 });
+      block(item.text, {
+        ...inBox,
+        size: 18,
+        font: medium,
+        top: 0,
+        bottom: 16,
+        spacing: 0.02,
+      });
     else if (item.kind === "heading")
-      block(item.text, { size: 13, font: medium, top: 22, bottom: 12, keep: true, spacing: 0.02 });
+      block(item.text, {
+        ...inBox,
+        size: 13,
+        font: medium,
+        top: 22,
+        bottom: 12,
+        keep: true,
+        spacing: 0.02,
+      });
     else if (item.kind === "subhead")
-      block(item.text, { size: 13, font: medium, top: 16, bottom: 12 });
-    else if (item.kind === "line") block(item.text, { size: 13, font: light, top: 0, bottom: 4 });
+      block(item.text, {
+        ...inBox,
+        size: 13,
+        font: medium,
+        top: 16,
+        bottom: 12,
+      });
+    else if (item.kind === "line")
+      block(item.text, {
+        ...inBox,
+        size: 13,
+        font: light,
+        top: 0,
+        bottom: 4,
+      });
     else if (item.kind === "note")
       block(item.text, {
+        ...inBox,
         size: 13,
         font: medium,
         top: 22,
@@ -423,7 +486,19 @@ export async function renderAgreementPdf(args: {
         color: PINK,
         center: true,
       });
-    else block(item.text, { size: 13, font: light, top: 0, bottom: 12 });
+    else
+      block(item.text, {
+        ...inBox,
+        size: 13,
+        font: light,
+        top: 0,
+        bottom: 12,
+      });
+  }
+  if (boxed) {
+    band(y, px(8));
+    y -= px(8);
+    gapAfter = Math.max(gapAfter, px(16));
   }
 
   // authorization: a rule, the heading, then each signer; the heading stays with the client's part
@@ -725,7 +800,13 @@ export async function renderReceiptPdf(args: {
   number: string;
   /** e.g. "Floral Celebration 03/12/27" */
   title: string;
-  client: { name: string; email?: string | null; phone?: string | null };
+  /** a company client carries its organization, with name as its point of contact */
+  client: {
+    name: string;
+    email?: string | null;
+    phone?: string | null;
+    organization?: string | null;
+  };
   /** MM/DD/YY */
   eventDate: string | null;
   venue: string | null;
@@ -822,7 +903,13 @@ export async function renderReceiptPdf(args: {
   const columns: Array<[string, string[]]> = [
     [
       "Customer",
-      [args.client.name, args.client.email ?? "", args.client.phone ?? ""].filter(Boolean),
+      [
+        ...(args.client.organization
+          ? [args.client.organization, `attn: ${args.client.name}`]
+          : [args.client.name]),
+        args.client.email ?? "",
+        args.client.phone ?? "",
+      ].filter(Boolean),
     ],
     [
       "Receipt details",

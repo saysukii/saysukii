@@ -32,14 +32,13 @@ export type StatementLine = Exclude<
   "service" | "startDate" | "agreementOnly" | "details"
 >;
 
-export const STATEMENT_FIELDS: Array<{ key: StatementLine; label: string }> = [
-  { key: "flowers", label: "flowers / service" },
-  { key: "delivery", label: "delivery" },
-  { key: "taxes", label: "taxes + service" },
-  { key: "rentals", label: "rentals fee" },
+/** the statement of work as the proposal tab fills it in; the order and logistics are text boxes */
+export const STATEMENT_FIELDS: Array<{ key: StatementLine; label: string; box?: boolean }> = [
+  { key: "flowers", label: "flowers / service", box: true },
+  { key: "delivery", label: "service, delivery, set up, and/or strike", box: true },
   { key: "rentalDeposit", label: "rental security deposit" },
-  { key: "eventWhen", label: "event day" },
-  { key: "occasion", label: "occasion" },
+  { key: "eventWhen", label: "event date" },
+  { key: "occasion", label: "project" },
   { key: "venue", label: "venue" },
 ];
 
@@ -122,10 +121,12 @@ export function statementOfWork(
 ): StatementOfWork {
   return {
     flowers: partial?.flowers ?? "",
-    delivery: partial?.delivery ?? "as detailed in the proposal",
+    // the old defaults said nothing of their own: they open empty now that the labels say it
+    delivery: partial?.delivery === "as detailed in the proposal" ? "" : (partial?.delivery ?? ""),
     taxes: partial?.taxes ?? "as detailed in the proposal",
     rentals: partial?.rentals ?? "as detailed in the proposal",
-    rentalDeposit: partial?.rentalDeposit ?? "refundable, see agreement",
+    rentalDeposit:
+      partial?.rentalDeposit === "refundable, see agreement" ? "" : (partial?.rentalDeposit ?? ""),
     eventWhen: partial?.eventWhen ?? "",
     occasion: partial?.occasion ?? "",
     venue: partial?.venue ?? "",
@@ -199,6 +200,8 @@ export function statementFromNotes(notes: string | null | undefined): StatementO
 
 export type FloralAgreementFields = StatementOfWork & {
   clientName: string;
+  /** a brand or company client: it's the client, and clientName is its point of contact */
+  clientCompany?: string | null | undefined;
   clientPhone?: string | null | undefined;
   clientEmail?: string | null | undefined;
   total: string;
@@ -209,7 +212,14 @@ export type FloralAgreementFields = StatementOfWork & {
 export type FloralBlock = {
   kind: "title" | "heading" | "subhead" | "body" | "note" | "line";
   text: string;
+  /** what's filled in for this client: set in a light pink box, like the studio's own agreement */
+  box?: boolean;
 };
+
+/** a run of blocks filled in for the client, set together in one light pink box */
+function boxed(blocks: FloralBlock[]): FloralBlock[] {
+  return blocks.map((block) => ({ ...block, box: true }));
+}
 
 /** Say Sukii's names keep their capitals in the agreement's lowercase */
 function keepNames(text: string) {
@@ -259,7 +269,23 @@ export function floralAgreementBlocks(fields: FloralAgreementFields): FloralBloc
 
 /** the wedding + event agreement, before it's set in the studio's lowercase */
 function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
-  const client = fields.clientName || "Client";
+  const company = fields.clientCompany?.trim() || "";
+  /** a written field: on its line when short, under its label line by line when it runs longer */
+  const written = (label: string, value: string): FloralBlock[] => {
+    const lines = value
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length <= 1) return [{ kind: "line", text: `${label}: ${lines[0] || "—"}` }];
+    return [
+      { kind: "line", text: `${label}:` },
+      ...lines.map((text) => ({ kind: "line" as const, text })),
+    ];
+  };
+  // the old defaults read as nothing filled in, now that the labels say it themselves
+  const logistics = fields.delivery === "as detailed in the proposal" ? "" : fields.delivery;
+  const deposit = fields.rentalDeposit === "refundable, see agreement" ? "" : fields.rentalDeposit;
+  const client = company || fields.clientName || "Client";
   return [
     { kind: "title", text: "Floral Service Agreement" },
     {
@@ -267,9 +293,19 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
       text: `This agreement is between Say Sukii, LLC (hereafter "Say Sukii" or "we"), and ${agreementName(client)} (hereafter "Client"), for the purpose of Say Sukii providing Statement of Work for Client. This Agreement shall become effective upon the date of both Parties' signatures below.`,
     },
     { kind: "heading", text: "Client details" },
-    ...[agreementName(client), fields.clientPhone?.trim(), fields.clientEmail?.trim()]
-      .filter((line): line is string => Boolean(line))
-      .map((text) => ({ kind: "line" as const, text })),
+    ...boxed(
+      // every line titled, like the studio's own agreement: a company is the client, with its
+      // point of contact; a person is their own
+      // only what's filled in: the point of contact for a company, and email and phone when known
+      [
+        `Name: ${company || agreementName(fields.clientName || "Client")}`,
+        company && fields.clientName?.trim() ? `POC: ${agreementName(fields.clientName)}` : "",
+        fields.clientEmail?.trim() ? `Email: ${fields.clientEmail.trim()}` : "",
+        fields.clientPhone?.trim() ? `Phone: ${fields.clientPhone.trim()}` : "",
+      ]
+        .filter(Boolean)
+        .map((text) => ({ kind: "line" as const, text })),
+    ),
     { kind: "heading", text: "Payment & fees" },
     {
       kind: "body",
@@ -277,35 +313,35 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
     },
     {
       kind: "body",
-      text: "The deposit is applied toward the Client's wedding/event flowers, but is non-refundable should Client cancel for any reason at any time.",
+      text: "The deposit is applied toward the Client's wedding, event, and/or activation flowers (project), but is non-refundable should Client cancel for any reason at any time.",
     },
     {
       kind: "body",
-      text: "A final consultation will be made 30 days prior to the wedding/event date, at which time the final balance will be due.",
+      text: "A final consultation will be made 30 days prior to the project date, at which time the final balance will be due.",
     },
     {
       kind: "body",
-      text: "Entire balance must be paid in full 30 days before the wedding/event date. A 25% service charge will be assessed on all remaining balances past 3 days due. Any past due balance will incur interest at 25% every 7 days thereafter.",
+      text: "Entire balance must be paid in full 30 days before the project date. A 25% service charge will be assessed on all remaining balances past 3 days due. Any past due balance will incur interest at 25% every 7 days thereafter.",
     },
     {
       kind: "body",
-      text: "In the event that services are booked less than 45 days prior to the wedding/event date, the entire balance will immediately be due to secure the date. This will be non-refundable.",
+      text: "In the event that services are booked less than 45 days prior to the project date, the entire balance will immediately be due to secure the date. This will be non-refundable.",
     },
     {
       kind: "body",
-      text: "Payments must be made by cash, check (payable to Say Sukii, LLC), wire transfer, bank transfer via Zelle, or online via credit/debit card. If using a check or credit/debit card, an additional 4% will be applied to the total. Payment due dates and account information will be indicated on your invoices and personal service agreement.",
+      text: "Payments must be made by cash, check (payable to Say Sukii, LLC), wire transfer, ach, bank transfer via Zelle, or online via credit/debit card. If using a check or credit/debit card, an additional 4% will be applied to the total. Payment due dates and account information will be indicated on your invoices and personal service agreement.",
     },
     {
       kind: "body",
-      text: 'Say Sukii carries general liability insurance. However, there is a $110 fee should the venue or company require that their property, company or title also be listed as "additional insured" on our insurance policy.',
+      text: "Say Sukii carries general liability insurance. However, there is a $110 fee should the venue or company require any additional coverage not included on our insurance policy.",
     },
     {
       kind: "body",
-      text: "This will be due with the final payment 30 days before the wedding/event date (or due with full payment if the event is booked within 45 days).",
+      text: "This will be due with the final payment 30 days before the project date (or due with full payment if the event is booked within 45 days).",
     },
     {
       kind: "body",
-      text: "Additional purchases made after the final consultation will be accepted up to 14 days before the wedding/event date. Payment will be due upon ordering and there will be a non-refundable $55 fee for these additional orders.",
+      text: "Additional purchases made after the final consultation will be accepted up to 14 days before the project date. Payment will be due upon ordering and there will be a non-refundable fee for these additional orders.",
     },
     {
       kind: "body",
@@ -331,7 +367,7 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
     { kind: "heading", text: "Cancellations" },
     {
       kind: "body",
-      text: "If the date of the Client's event changes and Client is in need of rescheduling services, we may not be able to accommodate the Client depending upon prior commitments.",
+      text: "If the date of the Client's event or project changes and Client is in need of rescheduling services, we may not be able to accommodate the Client depending upon prior commitments.",
     },
     {
       kind: "body",
@@ -343,7 +379,7 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
     },
     {
       kind: "body",
-      text: "Cancellations made less than 30 days prior to the wedding/event date will not receive a credit and have forfeited all payments made. Cancellations and reschedules will only be accepted by the individual that has signed the contract. If there are extenuating circumstances, please advise us and we will do our best to accommodate.",
+      text: "Cancellations made less than 30 days prior to the event or project date will not receive a credit and have forfeited all payments made. Cancellations and reschedules will only be accepted by the individual that has signed the contract. If there are extenuating circumstances, please advise us and we will do our best to accommodate.",
     },
     { kind: "heading", text: "Substitutions" },
     {
@@ -353,12 +389,12 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
     { kind: "heading", text: "Rentals" },
     {
       kind: "body",
-      text: "All rental fees and security deposits are due 30 days prior to the wedding/event. Rental fees are non-refundable and do not include delivery and set up, which is an additional charge. The security deposit will be refunded when the rentals are returned to us in original condition, no later than three days past the event date. If not returned within three days, the security deposit will not be refunded.",
+      text: "All rental fees and security deposits are due 30 days prior to the project date. Rental fees are non-refundable and do not include delivery and set up, which is an additional charge. The security deposit will be refunded when the rentals are returned to us in original condition, no later than three days past the project date. If not returned within three days, the security deposit will not be refunded.",
     },
     { kind: "heading", text: "Our commitment" },
     {
       kind: "body",
-      text: "We will provide all flowers and services agreed upon in time for your event. The flowers and colors will be of the types specified in the original proposal, barring any unforeseen event, in which case flowers of the same colors and a similar type will be substituted.",
+      text: "We will provide all flowers and services agreed upon in time for your event or project. The flowers and colors will be of the types specified in the original proposal, barring any unforeseen event, in which case flowers of the same colors and a similar type will be substituted.",
     },
     { kind: "heading", text: "Intellectual property" },
     {
@@ -373,28 +409,28 @@ function eventAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
       kind: "body",
       text: "Both parties agree to keep the terms of this agreement and any shared proprietary information confidential, unless disclosure is required by law.",
     },
-    { kind: "heading", text: "Statement of work" },
-    { kind: "subhead", text: "A. Services" },
-    {
-      kind: "body",
-      text: "Client wedding/event order includes the following based on the work order detailed in the final proposal.",
-    },
-    { kind: "line", text: `Flowers / service: ${fields.flowers || "—"}` },
-    { kind: "line", text: `Delivery: ${fields.delivery || "as detailed in the proposal"}` },
-    { kind: "line", text: `Taxes + service: ${fields.taxes || "as detailed in the proposal"}` },
-    { kind: "line", text: `Rentals fee: ${fields.rentals || "as detailed in the proposal"}` },
-    {
-      kind: "line",
-      text: `Rental security deposit: ${fields.rentalDeposit || "refundable, see agreement"}`,
-    },
-    { kind: "subhead", text: "B. Location" },
-    { kind: "line", text: `Event day / date / time: ${fields.eventWhen || "—"}` },
-    { kind: "line", text: `Occasion: ${fields.occasion || "—"}` },
-    { kind: "line", text: `Venue: ${fields.venue || "—"}` },
-    { kind: "subhead", text: "C. Compensation" },
-    { kind: "line", text: `Grand total: ${fields.total}` },
-    { kind: "line", text: `Booking deposit: ${fields.deposit}` },
-    { kind: "line", text: `Final payment: ${fields.balance}, due 30 days before the event` },
+    ...boxed([
+      { kind: "heading", text: "Statement of work" },
+      { kind: "subhead", text: "A. Services" },
+      {
+        kind: "body",
+        text: "Client project includes the following based on the work order detailed in the final proposal.",
+      },
+      ...written("Flowers / service", fields.flowers),
+      ...written("Service, delivery, set up, and/or strike", logistics),
+      {
+        kind: "line",
+        text: `Rental security deposit (refundable, see agreement): ${deposit || "—"}`,
+      },
+      { kind: "subhead", text: "B. Location" },
+      { kind: "line", text: `Event date: ${fields.eventWhen || "—"}` },
+      { kind: "line", text: `Project: ${fields.occasion || "—"}` },
+      { kind: "line", text: `Venue: ${fields.venue || "—"}` },
+      { kind: "subhead", text: "C. Compensation" },
+      { kind: "line", text: `Grand total: ${fields.total}` },
+      { kind: "line", text: `Booking deposit: ${fields.deposit}` },
+      { kind: "line", text: `Final payment: ${fields.balance}, due 30 days before the event` },
+    ]),
   ];
 }
 
@@ -416,6 +452,7 @@ function detailText(value: string) {
  */
 function conciergeAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] {
   const client = fields.clientName || "Client";
+  const company = fields.clientCompany?.trim() || "";
   const start = fields.startDate ? formatEventWhen(fields.startDate) : "";
   const due = balanceDueDay(fields.startDate, true);
   // half at the start and half 14 days in, or the whole month at the start
@@ -457,12 +494,17 @@ function conciergeAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] 
     ),
 
     heading("client details"),
-    line("client / business name", name),
-    line("primary contact", name),
-    line("email", detailText(fields.clientEmail ?? "")),
-    line("phone", detailText(fields.clientPhone ?? "")),
-    line("service address", detailText(fields.venue)),
-    line("account type", choiceText(detail.accountType)),
+    ...boxed([
+      // only what's filled in: the point of contact for a company, and the rest when known
+      ...[
+        line("name", company || name),
+        company ? line("POC", name) : null,
+        fields.clientEmail?.trim() ? line("email", fields.clientEmail.trim()) : null,
+        fields.clientPhone?.trim() ? line("phone", fields.clientPhone.trim()) : null,
+        fields.venue.trim() ? line("service address", fields.venue.trim()) : null,
+        detail.accountType.trim() ? line("account type", choiceText(detail.accountType)) : null,
+      ].filter((block): block is ReturnType<typeof line> => Boolean(block)),
+    ]),
 
     heading("01. statement of services"),
     body(
@@ -595,40 +637,42 @@ function conciergeAgreementBlocks(fields: FloralAgreementFields): FloralBlock[] 
       "we look forward to cultivating a beautiful and lasting relationship through thoughtful vibrational design, meaningful details, and the Say Sukii experience.",
     ),
 
-    heading("statement of services"),
-    { kind: "subhead", text: "A. Service overview" },
-    line("Account type", choiceText(detail.accountType)),
-    line("Service location", detailText(fields.venue)),
-    line("Service commencement date", start || "—"),
-    line("Subscription frequency", choiceText(detail.frequency)),
-    line("Preferred service day", detailText(detail.serviceDay)),
-    line("Preferred service window", detailText(detail.serviceWindow)),
-    { kind: "subhead", text: "B. Floral deliverables" },
-    body("the Client's subscription includes the following:"),
-    line("Number of arrangements", detailText(detail.arrangements)),
-    line("Design style / direction", detailText(detail.style)),
-    line("Design locations", detailText(detail.locations)),
-    line("Vessel arrangement", choiceText(detail.vessels)),
-    ...passage("Additional services included", detail.additionalServices),
-    ...passage("Special notes / preferences", detail.notes),
-    { kind: "subhead", text: "C. Service investment" },
-    line("Recurring subscription investment", fields.total),
-    line("Billing frequency", choiceText(detail.billingFrequency)),
-    line("Billing due date", billingDue || "—"),
-    ...(split
-      ? [
-          line(
-            "Remaining balance",
-            `${fields.balance}, 14 days after the start of each cycle${due ? `, first due ${formatEventWhen(due)}` : ""}`,
-          ),
-        ]
-      : []),
-    line("Delivery / service fees", choiceText(detail.deliveryFees)),
-    line("Applicable taxes", choiceText(detail.taxes)),
-    line("Additional services", "quoted separately"),
-    { kind: "subhead", text: "D. Additional details" },
-    ...passage("Special instructions", detail.instructions),
-    ...passage("Agreed-upon exceptions or additional terms", detail.exceptions),
+    ...boxed([
+      heading("statement of services"),
+      { kind: "subhead", text: "A. Service overview" },
+      line("Account type", choiceText(detail.accountType)),
+      line("Service location", detailText(fields.venue)),
+      line("Service commencement date", start || "—"),
+      line("Subscription frequency", choiceText(detail.frequency)),
+      line("Preferred service day", detailText(detail.serviceDay)),
+      line("Preferred service window", detailText(detail.serviceWindow)),
+      { kind: "subhead", text: "B. Floral deliverables" },
+      body("the Client's subscription includes the following:"),
+      line("Number of arrangements", detailText(detail.arrangements)),
+      line("Design style / direction", detailText(detail.style)),
+      line("Design locations", detailText(detail.locations)),
+      line("Vessel arrangement", choiceText(detail.vessels)),
+      ...passage("Additional services included", detail.additionalServices),
+      ...passage("Special notes / preferences", detail.notes),
+      { kind: "subhead", text: "C. Service investment" },
+      line("Recurring subscription investment", fields.total),
+      line("Billing frequency", choiceText(detail.billingFrequency)),
+      line("Billing due date", billingDue || "—"),
+      ...(split
+        ? [
+            line(
+              "Remaining balance",
+              `${fields.balance}, 14 days after the start of each cycle${due ? `, first due ${formatEventWhen(due)}` : ""}`,
+            ),
+          ]
+        : []),
+      line("Delivery / service fees", choiceText(detail.deliveryFees)),
+      line("Applicable taxes", choiceText(detail.taxes)),
+      line("Additional services", "quoted separately"),
+      { kind: "subhead", text: "D. Additional details" },
+      ...passage("Special instructions", detail.instructions),
+      ...passage("Agreed-upon exceptions or additional terms", detail.exceptions),
+    ]),
   ];
 }
 

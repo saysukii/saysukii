@@ -40,6 +40,12 @@ export const CONCIERGE_LETTER = {
   body: "{name} —\n\nYour floral concierge service agreement is ready. Sign it, and the invoice for your first month opens right after to hold your start date.",
 };
 
+/** the letter with a service agreement and invoice sent alone, for any service but floral concierge */
+export const AGREEMENT_LETTER = {
+  subject: "your service agreement + invoice",
+  body: "{name} —\n\nYour service agreement is ready. Sign it, and your invoice opens right after to hold your date.",
+};
+
 /** what floral concierge's signed paper is called, in place of the service agreement */
 export const CONCIERGE_PAPER = "service agreement";
 /** the client's details for floral concierge, as the service agreement calls them */

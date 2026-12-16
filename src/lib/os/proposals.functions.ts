@@ -1,3 +1,4 @@
+import { clientCompany } from "@/lib/client-company";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -200,8 +201,8 @@ export const saveProposal = createServerFn({ method: "POST" })
   });
 
 const statementInput = z.object({
-  flowers: z.string().max(500),
-  delivery: z.string().max(500),
+  flowers: z.string().max(2000),
+  delivery: z.string().max(2000),
   taxes: z.string().max(500),
   rentals: z.string().max(500),
   rentalDeposit: z.string().max(500),
@@ -236,7 +237,7 @@ const importInput = z
     /** typed in by hand to match square; empty keeps the one it has, or the next in line */
     invoice_number: z.string().trim().max(20).optional(),
   })
-  // floral concierge can go out as an agreement and invoice alone, with no proposal pdf
+  // an agreement and invoice can go out alone, with no proposal pdf
   .refine(
     (value) => Boolean(value.pdf_base64 || value.pdf_path || value.statement?.agreementOnly),
     {
@@ -269,7 +270,9 @@ export const importProposalPdf = createServerFn({ method: "POST" })
     const inquiry = inquiryResult.data;
     // floral concierge starts on a day: the proposal and the inquiry both carry it as their date
     const concierge = isConcierge(data.statement);
-    const agreementOnly = concierge && Boolean(data.statement?.agreementOnly);
+    // an agreement and invoice with no proposal: floral concierge, or an invoice sent with its
+    // service agreement for any other service
+    const agreementOnly = Boolean(data.statement?.agreementOnly);
     const startDate = concierge ? data.statement?.startDate || null : null;
     if (startDate && startDate !== inquiry.event_date) {
       const { error: dateError } = await context.supabase
@@ -990,7 +993,12 @@ export const getPublicProposal = createServerFn({ method: "GET" })
       paidCents,
       balanceDue: balanceDueDate(proposalEventDate(bundle), bundleIsConcierge(bundle)),
       proposal: publicProposal(bundle.proposal),
-      client: { name: bundle.client.name, email: bundle.client.email, phone: bundle.client.phone },
+      client: {
+        name: bundle.client.name,
+        email: bundle.client.email,
+        phone: bundle.client.phone,
+        organization: clientCompany(bundle.client),
+      },
       venue: bundle.venue ? { name: bundle.venue.name, address: bundle.venue.address } : null,
       items: bundle.items.map(
         ({ label, description, quantity, unit_price_cents, line_total_cents }) => ({
@@ -1297,6 +1305,7 @@ function agreementFieldsFor(bundle: ProposalBundle): FloralAgreementFields {
       venue: saved?.venue || bundle.proposal.venue_text || "",
     }),
     clientName: bundle.client.name,
+    clientCompany: clientCompany(bundle.client) || null,
     clientPhone: bundle.client.phone || null,
     clientEmail: bundle.client.email || null,
     total: formatMoneyExact(total),
@@ -1379,8 +1388,9 @@ function documentMeta(
   return {
     kind,
     number,
-    clientName: bundle.client.name,
-    contactName: null,
+    // a company is the client, to its point of contact's attention
+    clientName: clientCompany(bundle.client) || bundle.client.name,
+    contactName: clientCompany(bundle.client) ? bundle.client.name : null,
     projectTitle: eventLabel(bundle.inquiry.event_type),
     serviceLine: "Floral + experiential design",
     eventDate: bundle.proposal.event_date,
@@ -1600,7 +1610,12 @@ export async function sendPaidLetters(
     title: concierge
       ? floralPackageName(letter.occasion)
       : [floralPackageName(letter.occasion), span].filter(Boolean).join(" "),
-    client: { name: bundle.client.name, email: bundle.client.email, phone: bundle.client.phone },
+    client: {
+      name: bundle.client.name,
+      email: bundle.client.email,
+      phone: bundle.client.phone,
+      organization: clientCompany(bundle.client),
+    },
     eventDate: span || null,
     ...(concierge ? { dateLabel: "Service dates", balanceLabel: "Remaining balance" } : {}),
     venue: documentMeta(bundle, "Invoice", invoiceNumber).venue,
@@ -1926,6 +1941,7 @@ function agreementFor(bundle: ProposalBundle) {
   const statement = statementFromNotes(bundle.proposal.notes);
   return buildAgreementContent({
     clientName: bundle.client.name,
+    clientCompany: clientCompany(bundle.client) || null,
     contactName: null,
     projectTitle: statement?.occasion || eventLabel(bundle.inquiry.event_type),
     eventDate: statement?.eventWhen || bundle.proposal.event_date,

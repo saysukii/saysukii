@@ -6,7 +6,8 @@ import { toast } from "sonner";
 
 import { FloralAgreement } from "@/components/proposal/FloralAgreement";
 import { ProposalPages } from "@/components/proposal/ProposalPages";
-import { isSignatureDataUrl, SignaturePad } from "@/components/proposal/SignaturePad";
+import { SignaturePad } from "@/components/proposal/SignaturePad";
+import { isSignatureDataUrl } from "@/lib/signature";
 import { SquarePay } from "@/components/proposal/SquarePay";
 import { Wordmark } from "@/components/portal/bits";
 import { BloomWait } from "@/components/portal/StudioLoader";
@@ -279,6 +280,8 @@ export function ProposalPacket({ token }: { token: string }) {
   const clientName = preview?.clientName ?? data?.client.name ?? "";
   const clientEmail = preview?.clientEmail ?? data?.client.email ?? "";
   const clientPhone = preview?.clientPhone ?? data?.client.phone ?? "";
+  // a brand or company client: billed to the company, with the client as its point of contact
+  const clientCompany = data?.client.organization ?? "";
   const savedSigner = preview?.signer ?? data?.agreement?.signer ?? null;
   const payPercent =
     preview?.depositPercent ??
@@ -299,7 +302,8 @@ export function ProposalPacket({ token }: { token: string }) {
   const savedTerms = preview?.work ?? statementFromNotes(data?.proposal.notes);
   // floral concierge: billed by the month, and sometimes sent as the agreement and invoice alone
   const concierge = isConcierge(savedTerms);
-  const agreementOnly = concierge && Boolean(savedTerms?.agreementOnly);
+  // sent as the agreement and invoice alone: floral concierge, or an invoice with its agreement
+  const agreementOnly = Boolean(savedTerms?.agreementOnly);
   const accepted = status === "accepted" || accept.isSuccess || (agreementOnly && canRespond);
   const signed = Boolean(signedName);
   const drawn = isSignatureDataUrl(signedName);
@@ -390,6 +394,7 @@ export function ProposalPacket({ token }: { token: string }) {
             fields={{
               ...work,
               clientName,
+              clientCompany: clientCompany || null,
               clientPhone: clientPhone || null,
               clientEmail: clientEmail || null,
               total: formatMoneyExact(totalCents),
@@ -462,7 +467,13 @@ export function ProposalPacket({ token }: { token: string }) {
           <p>
             Bill to
             <br />
-            {clientName}
+            {clientCompany || clientName}
+            {clientCompany ? (
+              <>
+                <br />
+                attn: {clientName}
+              </>
+            ) : null}
             {clientEmail ? (
               <>
                 <br />

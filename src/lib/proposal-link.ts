@@ -88,9 +88,10 @@ export function proposalCards(body: string) {
   return { text, cards };
 }
 
-export function ensureProposalLink(body: string, href: string) {
+/** the link's button reads "your proposal", or "your service agreement" when one goes alone */
+export function ensureProposalLink(body: string, href: string, label = "your proposal") {
   if (body.includes(href)) return body;
-  const line = `[your proposal](${href})`;
+  const line = `[${label}](${href})`;
   return body.trim() ? `${body.trim()}\n\n${line}` : line;
 }
 

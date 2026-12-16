@@ -13163,6 +13163,19 @@ textarea.studio-letter-edit {
   text-transform: uppercase;
 }
 
+/* what's filled in for the client: a light pink box, like the studio's own agreement */
+.client-packet-agreement .client-packet-box {
+  margin: 12px -14px 16px;
+  padding: 12px 14px 8px;
+  border-radius: 4px;
+  /* a light layer of the studio pink: the same soft pink on white, still seen on the blush page */
+  background: color-mix(in srgb, var(--packet-pink) 9%, transparent);
+}
+
+.client-packet-agreement .client-packet-box > :first-child {
+  margin-top: 0;
+}
+
 .client-packet-agreement-sign {
   margin-top: 28px;
 }
@@ -27052,4 +27065,91 @@ html.studio-zoomed.is-zoom-standard [data-radix-popper-content-wrapper] > [role=
   .client-packet-choice {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* "· point of contact" after a company client's name */
+.studio-fact-note {
+  color: var(--auth-muted);
+}
+
+/* a company lead's point of contact, under the company's name */
+.studio-kanban-contact {
+  display: block;
+  margin-top: 2px;
+  color: var(--auth-muted);
+  font-size: 12px;
+  font-weight: 300;
+}
+
+/* the statement of work's text boxes: white with a thin outline, one line tall, growing as typed */
+.studio-grow-box {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  /* the same fill as the fields beside it */
+  background: var(--auth-field);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 300;
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+}
+
+.studio-grow-box:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--packet-pink, #ff4d94) 55%, transparent);
+}
+
+/* on an inquiry, the same tinted fill as the fields beside it (rental security deposit) */
+.studio-home.is-book.is-record .studio-grow-box {
+  background: color-mix(in srgb, var(--record-surface) 6%, rgba(255, 255, 255, 0.62));
+}
+
+/* what's new: a picture of the invoice tab with its service agreement, when no inquiry fits */
+.studio-whats-new-invoice {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--auth-field);
+  font-size: 12px;
+  font-weight: 300;
+}
+
+.studio-whats-new-invoice-kicker {
+  margin: 4px 0 0;
+  color: var(--auth-muted);
+  letter-spacing: 0.06em;
+}
+
+.studio-whats-new-invoice-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.studio-whats-new-invoice-row b {
+  font-weight: 400;
+}
+
+.studio-whats-new-invoice-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
+  line-height: 1.6;
+}
+
+.studio-whats-new-invoice-note {
+  margin: 2px 0 0;
+  color: var(--auth-muted);
 }

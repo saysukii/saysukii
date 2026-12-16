@@ -124,10 +124,10 @@ const clients: Record<string, ClientRow> = {
   },
   [PREVIEW_IDS.clientHarbor]: {
     id: PREVIEW_IDS.clientHarbor,
-    name: "Harbor House Events",
+    name: "Nadia Brooks",
     email: "events@harborhouse.com",
     phone: "(786) 555-0198",
-    organization: "Harbor House",
+    organization: "Harbor House Events",
     type: "venue_partner",
     source: "Referral",
     notes: null,

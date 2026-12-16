@@ -1,3 +1,4 @@
+import { clientCompany } from "@/lib/client-company";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -85,6 +86,7 @@ import { invoiceTitle } from "@/lib/invoice-title";
 import {
   CONCIERGE_EVENT_TYPE,
   CONCIERGE_LABEL,
+  AGREEMENT_LETTER,
   CONCIERGE_LETTER,
   CONCIERGE_PAPER,
   CONCIERGE_STATEMENT,
@@ -169,6 +171,7 @@ import {
   ThreadComposer,
   MailPeople,
 } from "@/components/inquiry/lead/composer";
+import { GrowBox } from "@/components/inquiry/lead/grow-box";
 import { NoteList, MailFace } from "@/components/inquiry/lead/thread";
 import {
   type ItemCatalog,
@@ -420,15 +423,18 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const reviewCandidate = useServerFn(reviewDetectedInquiry);
   const submitClient = useServerFn(saveClient);
   const [clientFormOpen, setClientFormOpen] = useState(false);
-  const [clientForm, setClientForm] = useState({ name: "", email: "", phone: "" });
+  // a brand or company client: the company, with the client's name as its point of contact
+  const [clientForm, setClientForm] = useState({ name: "", email: "", phone: "", company: "" });
   const mailScroll = useRef<HTMLDivElement>(null);
   // "#proposal" on the address opens the proposal tab, as the what's new tour does
   const hash = useRouterState({ select: (state) => state.location.hash });
   const [focus, setFocus] = useState<Focus>(() =>
-    hash === "proposal" ? "proposal" : "conversation",
+    hash === "proposal" ? "proposal" : hash === "invoice" ? "invoice" : "conversation",
   );
   useEffect(() => {
     if (hash === "proposal") setFocus("proposal");
+    // "#invoice" opens the invoice tab, as the what's new tour does
+    if (hash === "invoice") setFocus("invoice");
   }, [hash, id]);
   const channel: "email" | "note" = surface === "notes" || surface === "rail" ? "note" : "email";
   const [activityTab, setActivityTab] = useState<"messages" | "notes">("messages");
@@ -920,7 +926,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
           name,
           email,
           phone: clientForm.phone,
-          organization: current.organization,
+          organization: clientForm.company.trim() || null,
           type: current.type,
           source: current.source,
           notes: current.notes,
@@ -1369,11 +1375,30 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   clearLeadRetry(id);
   // floral concierge: a monthly service, sent as an agreement and invoice, with a proposal when added
   const concierge = inquiry.event_type === CONCIERGE_EVENT_TYPE;
-  const agreementOnly = concierge && Boolean(work.agreementOnly);
+  // every other service: a client with no proposal gets their invoice with the service agreement,
+  // from the invoice tab. Once they've signed, the invoice tab goes back to plain invoices (add-ons).
+  const storedRow = data.proposals[0] ?? null;
+  const storedPreview = previewProposalForInquiry(inquiry.id);
+  const storedWork =
+    storedPreview?.work ??
+    statementFromNotes(
+      storedRow && "notes" in storedRow ? (storedRow.notes as string | null) : null,
+    );
+  const hasStoredProposal = Boolean(storedRow || storedPreview);
+  const signedAlready =
+    data.proposals.some((item) => item.signed) || Boolean(storedPreview?.signedAt);
+  const invoiceTakesAgreement =
+    !concierge && !signedAlready && (!hasStoredProposal || Boolean(storedWork?.agreementOnly));
+  // the agreement went out with an invoice: it's kept on the invoice tab, not the proposal tab
+  const agreementOnInvoice = invoiceTakesAgreement && hasStoredProposal;
+  const agreementInvoice = surface === "full" && focus === "invoice" && invoiceTakesAgreement;
+  const agreementOnly = (concierge && Boolean(work.agreementOnly)) || agreementInvoice;
   // the letter that goes with it: the proposal letter, or for an agreement alone, its own
   const sendTemplate = agreementOnly
-    ? { ...proposalTemplate, ...CONCIERGE_LETTER }
+    ? { ...proposalTemplate, ...(concierge ? CONCIERGE_LETTER : AGREEMENT_LETTER) }
     : proposalTemplate;
+  // the letter's button: the proposal, or the service agreement when it goes alone
+  const linkLabel = agreementOnly ? "your service agreement" : "your proposal";
   const sentInvoices: SentInvoice[] = [
     ...previewInvoices,
     ...("invoices" in data && Array.isArray(data.invoices) ? (data.invoices as SentInvoice[]) : []),
@@ -1633,16 +1658,18 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   async function saveAgreementOnly(
     totalCents: number,
     depositPercent: number,
-    statement: StatementOfWork,
+    terms: StatementOfWork,
     courtesyCents = 0,
   ) {
+    // kept as an agreement and invoice alone, whichever tab it went from
+    const statement: StatementOfWork = { ...terms, agreementOnly: true };
     if (devPreview) {
       const saved = savePreviewProposal({
         inquiryId,
         clientName: client?.name ?? "Client",
         eventDate: statement.startDate ?? inquiry.event_date,
         venueText: statement.venue || inquiry.venue_text,
-        eventLabel: CONCIERGE_LABEL,
+        eventLabel: concierge ? CONCIERGE_LABEL : EVENT_LABEL[inquiry.event_type],
         totalCents,
         courtesyCents,
         cardFee: proposalFee,
@@ -1926,6 +1953,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         proposalWords?.text ??
           applyTemplate(template.body, client?.name, EVENT_LABEL[inquiry.event_type]),
         href,
+        linkLabel,
       );
       await post.mutateAsync({
         body,
@@ -2127,6 +2155,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
   const proposalLetterBody = ensureProposalLink(
     applyTemplate(sendTemplate.body, client?.name, EVENT_LABEL[inquiry.event_type]),
     proposalHref || `${PROPOSAL_ORIGIN}/${proposalSlug(client?.name ?? "")}`,
+    linkLabel,
   );
 
   const composer = (
@@ -2436,6 +2465,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                         name: client.name,
                         email: client.email ?? "",
                         phone: client.phone ?? "",
+                        company: client.organization ?? "",
                       });
                       setClientFormOpen(true);
                     }}
@@ -2506,6 +2536,18 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                             }
                           />
                         </label>
+                        <label className="studio-ask-field studio-ask-span">
+                          <span className="studio-ask-label">company</span>
+                          <input
+                            value={clientForm.company}
+                            maxLength={160}
+                            autoComplete="organization"
+                            placeholder="optional · for brands and companies"
+                            onChange={(event) =>
+                              setClientForm({ ...clientForm, company: event.target.value })
+                            }
+                          />
+                        </label>
                         <span className="studio-ask-label studio-ask-span">they answered</span>
                         {answers.map((field) => (
                           <AnswerField
@@ -2546,8 +2588,17 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                   <dt>name</dt>
                   <dd>
                     {client?.name ? <PersonName name={client.name} /> : (client?.name ?? "client")}
+                    {clientCompany(client) ? (
+                      <span className="studio-fact-note"> · point of contact</span>
+                    ) : null}
                   </dd>
                 </div>
+                {clientCompany(client) ? (
+                  <div>
+                    <dt>company</dt>
+                    <dd>{clientCompany(client)}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>email</dt>
                   <dd>{client?.email}</dd>
@@ -2830,11 +2881,29 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         </section>
       ) : null}
 
-      {offerOpen ? (
+      {offerOpen && agreementOnInvoice ? (
+        // the agreement went out with an invoice: it lives on the invoice tab
         <section className="studio-module studio-lead-offer">
           <p className="studio-home-label">
             <FileText aria-hidden="true" strokeWidth={1.5} />
-            {concierge ? CONCIERGE_LABEL : "proposal"}
+            proposal
+          </p>
+          <p className="studio-composer-note">
+            this client got their invoice with the service agreement, no proposal.
+          </p>
+          <div className="studio-row-action">
+            <button type="button" className="studio-ghost" onClick={() => setFocus("invoice")}>
+              <ShimmerLabel>open the invoice</ShimmerLabel>
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {(offerOpen && !agreementOnInvoice) || agreementInvoice ? (
+        <section className="studio-module studio-lead-offer">
+          <p className="studio-home-label">
+            <FileText aria-hidden="true" strokeWidth={1.5} />
+            {agreementInvoice ? "invoice" : concierge ? CONCIERGE_LABEL : "proposal"}
           </p>
           {signedPacket ? (
             <SignedPacket
@@ -2843,6 +2912,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               preview={{
                 clientName: client?.name ?? "",
                 clientEmail: client?.email ?? "",
+                clientCompany: clientCompany(client),
                 clientPhone: client?.phone ?? "",
                 work,
                 totalCents: proposalCents ?? signedPacket.totalCents,
@@ -3104,7 +3174,10 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                       : ""}
                   </span>
                 </label>
-                <div className="studio-proposal-work">
+                <div
+                  className="studio-proposal-work"
+                  {...(agreementInvoice ? { "data-whats-new": "invoice-statement" } : {})}
+                >
                   <p className="studio-home-label">
                     {concierge ? CONCIERGE_STATEMENT : "statement of work"}
                   </p>
@@ -3121,19 +3194,37 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                   ) : (
                     <div className="studio-ask-grid is-two">
                       {STATEMENT_FIELDS.map((field) => (
-                        <label key={field.key} className="studio-ask-field">
+                        <label
+                          key={field.key}
+                          className={cn("studio-ask-field", field.box && "studio-ask-span")}
+                        >
                           <span className="studio-ask-label">{field.label}</span>
-                          <input
-                            className="studio-textarea"
-                            value={work[field.key]}
-                            onChange={(event) => {
-                              proposalDirty.current = true;
-                              setWork((current) => ({
-                                ...current,
-                                [field.key]: event.target.value,
-                              }));
-                            }}
-                          />
+                          {field.box ? (
+                            // the order and its logistics: text boxes, a line for each piece
+                            <GrowBox
+                              value={work[field.key]}
+                              maxLength={2000}
+                              onChange={(event) => {
+                                proposalDirty.current = true;
+                                setWork((current) => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }));
+                              }}
+                            />
+                          ) : (
+                            <input
+                              className="studio-textarea"
+                              value={work[field.key]}
+                              onChange={(event) => {
+                                proposalDirty.current = true;
+                                setWork((current) => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }));
+                              }}
+                            />
+                          )}
                         </label>
                       ))}
                     </div>
@@ -3143,7 +3234,10 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               {proposalError && !proposalShare ? (
                 <p className="studio-composer-note">{proposalError}</p>
               ) : null}
-              <div className={cn("studio-ask-foot", profile.role === "admin" && "is-spread")}>
+              <div
+                className={cn("studio-ask-foot", profile.role === "admin" && "is-spread")}
+                {...(agreementInvoice ? { "data-whats-new": "invoice-send" } : {})}
+              >
                 {profile.role === "admin" ? (
                   <button
                     type="button"
@@ -3386,6 +3480,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
                 kind={shownPacketKind}
                 clientName={client?.name ?? ""}
                 clientEmail={client?.email ?? ""}
+                clientCompany={clientCompany(client)}
                 clientPhone={client?.phone ?? ""}
                 work={work}
                 totalCents={proposalCents ?? 0}
@@ -3426,6 +3521,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               </DialogDescription>
               <div className="studio-task-form">
                 <LetterPreview
+                  button={linkLabel}
                   body={proposalWords?.text ?? proposalLetterBody}
                   subject={proposalWords?.subject ?? (sendTemplate.subject || PROPOSAL_THREAD)}
                   href={proposalHref}
@@ -3460,7 +3556,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
         </section>
       ) : null}
 
-      {invoiceOpen ? (
+      {invoiceOpen && !invoiceTakesAgreement ? (
         <section className="studio-module studio-lead-offer">
           <p className="studio-home-label">
             <FileText aria-hidden="true" strokeWidth={1.5} />
@@ -3566,6 +3662,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
             discountName={invoiceDraft.discountName?.trim() || null}
             clientName={client?.name || "client"}
             clientEmail={client?.email ?? ""}
+            clientCompany={clientCompany(client)}
             number={
               invoiceDraft.number
                 ? invoiceTitle(invoiceDraft.number)
@@ -3838,6 +3935,7 @@ export function InquiryLeadPane({ id, surface = "full" }: { id: string; surface?
               discountName={invoiceDraft.discountName?.trim() || null}
               clientName={client?.name || "client"}
               clientEmail={client?.email ?? ""}
+              clientCompany={clientCompany(client)}
               number={
                 invoiceDraft.number
                   ? invoiceTitle(invoiceDraft.number)

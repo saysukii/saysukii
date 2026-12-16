@@ -191,7 +191,14 @@ export function updatePreviewProposalTerms(
   }
   current.depositPercent = depositPercent;
   current.depositCents = Math.round(totalCents * (depositPercent / 100));
-  if (work) current.work = work;
+  // an agreement sent alone stays one when its terms change, unless the change says otherwise
+  if (work)
+    current.work = {
+      ...work,
+      ...(work.agreementOnly === undefined && current.work?.agreementOnly
+        ? { agreementOnly: true }
+        : {}),
+    };
   map[token] = current;
   writeMap(map);
   return current;

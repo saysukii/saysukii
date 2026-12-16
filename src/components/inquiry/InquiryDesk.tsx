@@ -1,3 +1,4 @@
+import { clientCompany } from "@/lib/client-company";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -324,11 +325,12 @@ function ReviewStrip({
             >
               <span>
                 <b>
-                  {inquiry.client?.name ? (
-                    <PersonName name={inquiry.client.name} />
-                  ) : (
-                    (inquiry.client?.name ?? "client")
-                  )}
+                  {clientCompany(inquiry.client) ||
+                    (inquiry.client?.name ? (
+                      <PersonName name={inquiry.client.name} />
+                    ) : (
+                      (inquiry.client?.name ?? "client")
+                    ))}
                 </b>
                 <em>{messagePreview(inquiry)}</em>
               </span>
@@ -519,7 +521,21 @@ function BoardCard({ inquiry }: { inquiry: InquiryPipelineItem }) {
       onFocus={warm}
     >
       <header>
-        <b>{inquiry.client?.name ? <PersonName name={inquiry.client.name} /> : item.name}</b>
+        <b>
+          {/* a brand or company: the company leads, its point of contact sits under it */}
+          {clientCompany(inquiry.client) ? (
+            clientCompany(inquiry.client)
+          ) : inquiry.client?.name ? (
+            <PersonName name={inquiry.client.name} />
+          ) : (
+            item.name
+          )}
+          {clientCompany(inquiry.client) && inquiry.client?.name ? (
+            <span className="studio-kanban-contact">
+              <PersonName name={inquiry.client.name} />
+            </span>
+          ) : null}
+        </b>
         {inquiry.awaiting_reply ? (
           <span className="studio-desk-replied" title="they wrote back. your turn.">
             <i aria-hidden="true" />

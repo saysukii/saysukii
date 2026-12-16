@@ -1,3 +1,4 @@
+import { clientCompany } from "@/lib/client-company";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -11,7 +12,7 @@ const tokenInput = z.object({ token: z.string().min(32).max(200) });
 async function invoiceByToken(token: string) {
   const { data, error } = await supabaseAdmin
     .from("inquiry_invoices")
-    .select("*, inquiries(event_date, clients(name, email))")
+    .select("*, inquiries(event_date, clients(name, email, organization))")
     .eq("access_token", token)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -28,7 +29,7 @@ export const getInvoicePage = createServerFn({ method: "GET" })
     const row = await invoiceByToken(data.token);
     const inquiry = row.inquiries as unknown as {
       event_date: string | null;
-      clients: { name: string; email: string | null } | null;
+      clients: { name: string; email: string | null; organization: string | null } | null;
     } | null;
     const payments = (row.payments ?? []) as Array<{ fee_cents?: number }>;
     // the fee shows when the studio turned it on, or when a payment already carried it
@@ -40,6 +41,8 @@ export const getInvoicePage = createServerFn({ method: "GET" })
       number: invoiceTitle(row.number),
       clientName: inquiry?.clients?.name ?? "",
       clientEmail: inquiry?.clients?.email ?? "",
+      /** a brand or company client: billed to the company, to the contact's attention */
+      clientCompany: clientCompany(inquiry?.clients),
       eventDate: inquiry?.event_date ?? null,
       booking: row.booking ?? null,
       items: invoiceItemRows(row.items).map((item) => ({

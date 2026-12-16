@@ -6,6 +6,8 @@ import {
 
 type AgreementContext = {
   clientName: string;
+  /** a brand or company client, with clientName as its point of contact */
+  clientCompany?: string | null;
   contactName: string | null;
   projectTitle: string;
   eventDate: string | null;
@@ -40,6 +42,7 @@ export function buildAgreementContent(ctx: AgreementContext): string {
   return floralAgreementPlain({
     ...work,
     clientName: ctx.clientName,
+    clientCompany: ctx.clientCompany ?? null,
     total: dollars(ctx.totalCents),
     deposit: dollars(ctx.depositCents),
     balance: dollars(balance),

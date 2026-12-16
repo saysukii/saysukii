@@ -8,14 +8,19 @@ export type WhatsNewStep = {
   body: string;
   /**
    * which page the step is shown on: the productions schedule, one of the studio's productions (the
-   * first one still running), a floral concierge inquiry on its proposal tab, or wherever the admin
-   * already is
+   * first one still running), a floral concierge inquiry on its proposal tab, an inquiry with no
+   * proposal yet on its invoice tab, or wherever the admin already is
    */
-  page: "schedule" | "production" | "inquiry" | "productions" | "here";
+  page: "schedule" | "production" | "inquiry" | "invoice" | "productions" | "here";
   /** the part of the page it lights up; with none, the card sits on the page alone */
   target?: string;
   /** something to see that isn't on the page: an email the team gets, or a toast */
-  preview?: "reminder-email" | "share-nudge" | "calendar-subscribe" | "concierge-booked";
+  preview?:
+    | "reminder-email"
+    | "share-nudge"
+    | "calendar-subscribe"
+    | "concierge-booked"
+    | "invoice-agreement";
 };
 
 export type WhatsNewRelease = {
@@ -29,6 +34,36 @@ export type WhatsNewRelease = {
 };
 
 export const WHATS_NEW: WhatsNewRelease[] = [
+  {
+    id: "2026-12-invoice-agreement",
+    when: "december 2026",
+    intro: "invoices can now carry the service agreement.",
+    steps: [
+      {
+        title: "the service agreement, with the invoice",
+        body: "no proposal? the invoice tab sends the service agreement with the invoice. they sign, then pay.",
+        page: "invoice",
+        target: ".studio-lead-offer",
+      },
+      {
+        title: "the statement of work",
+        body: "the order and its logistics.",
+        page: "invoice",
+        target: "[data-whats-new='invoice-statement']",
+      },
+      {
+        title: "preview, then send",
+        body: "see the agreement and invoice as the client will.",
+        page: "invoice",
+        target: "[data-whats-new='invoice-send']",
+      },
+      {
+        title: "paid means booked",
+        body: "once they sign and pay, they're booked. clients with a proposal, or who've signed, get a plain invoice.",
+        page: "invoice",
+      },
+    ],
+  },
   {
     id: "2026-12-floral-concierge",
     when: "december 2026",

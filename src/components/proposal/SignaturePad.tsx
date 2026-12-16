@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function isSignatureDataUrl(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.startsWith("data:image/png;base64,");
-}
+import { isSignatureDataUrl } from "@/lib/signature";
 
 export function SignaturePad({
   value,
@@ -17,6 +15,8 @@ export function SignaturePad({
   const drawingRef = useRef(false);
   const lastRef = useRef<{ x: number; y: number } | null>(null);
   const [hasInk, setHasInk] = useState(Boolean(value));
+  // the last ink drawn here, so a saved signature is painted in only when it came from elsewhere
+  const emittedRef = useRef<string | null>(null);
 
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -49,8 +49,29 @@ export function SignaturePad({
     return () => window.removeEventListener("resize", resizeCanvas);
   }, [resizeCanvas]);
 
+  // a signature saved before (on another device too) is drawn into the pad when it opens
+  useEffect(() => {
+    if (!isSignatureDataUrl(value) || value === emittedRef.current) return;
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    const image = new Image();
+    image.onload = () => {
+      const rect = canvas.getBoundingClientRect();
+      context.clearRect(0, 0, rect.width, rect.height);
+      // kept to its own proportions, centred in the pad
+      const scale = Math.min(rect.width / image.width, rect.height / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      context.drawImage(image, (rect.width - width) / 2, (rect.height - height) / 2, width, height);
+      setHasInk(true);
+    };
+    image.src = value;
+  }, [value]);
+
   useEffect(() => {
     if (value) return;
+    emittedRef.current = null;
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
@@ -72,7 +93,9 @@ export function SignaturePad({
     const canvas = canvasRef.current;
     if (!canvas) return;
     setHasInk(true);
-    onChange(canvas.toDataURL("image/png"));
+    const ink = canvas.toDataURL("image/png");
+    emittedRef.current = ink;
+    onChange(ink);
   }
 
   function start(event: React.MouseEvent | React.TouchEvent) {

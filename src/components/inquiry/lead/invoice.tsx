@@ -161,6 +161,7 @@ export function InvoicePreview({
   depositCents,
   issuedOn,
   clientEmail = "",
+  clientCompany = "",
   onSend,
   onPreview,
   sending = false,
@@ -176,6 +177,8 @@ export function InvoicePreview({
 }: {
   clientName: string;
   clientEmail?: string;
+  /** a brand or company client: billed to the company, to the contact's attention */
+  clientCompany?: string;
   number: string;
   service: string;
   bookingLine: string;
@@ -444,7 +447,8 @@ export function InvoicePreview({
           <div className="studio-invoice-who">
             <div>
               <p>bill to</p>
-              <b>{clientName}</b>
+              <b>{clientCompany || clientName}</b>
+              {clientCompany ? <span>attn: {clientName}</span> : null}
               {clientEmail ? <span>{clientEmail}</span> : null}
             </div>
             <div>
@@ -520,6 +524,7 @@ export function PacketPreview({
   kind,
   clientName,
   clientEmail = "",
+  clientCompany = "",
   clientPhone = "",
   onSend,
   sending = false,
@@ -541,6 +546,8 @@ export function PacketPreview({
   kind: "proposal" | "agreement" | "invoice";
   clientName: string;
   clientEmail?: string;
+  /** a brand or company client: billed to the company, to the contact's attention */
+  clientCompany?: string;
   clientPhone?: string;
   onSend?: () => void;
   sending?: boolean;
@@ -651,6 +658,7 @@ export function PacketPreview({
             fields={{
               ...work,
               clientName: clientName || "Client",
+              clientCompany: clientCompany || null,
               clientPhone,
               clientEmail,
               total: formatMoneyExact(totalCents),
@@ -688,6 +696,7 @@ export function PacketPreview({
         <InvoicePreview
           clientName={clientName || "Client"}
           clientEmail={clientEmail}
+          clientCompany={clientCompany}
           {...(onSend ? { onSend, sending, ...(people ? { people } : {}) } : {})}
           number={invoiceNumber || stored?.number || "preview"}
           service={floralPackageName(work.occasion || work.flowers)}
